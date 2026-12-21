@@ -32,6 +32,9 @@ for (const [name, src] of [['index.html', html], ['app.js', js], ['theme.js', th
   if (attr) fail(`${name}: ${attr[0]} (blocked by CSP), use the CSSOM (el.style) or addEventListener`);
 }
 
+// Every icon named in PRODUCT_ICONS must be drawn in the sprite
+for (const [, name] of js.matchAll(/^ {2}\[\/.+\/, '([\w-]+)'\],$/gm)) if (!html.includes(`<symbol id="i-${name}"`)) fail(`app.js uses icon "${name}" missing from index.html`);
+
 try {
   const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
   for (const icon of manifest.icons || []) if (!fs.existsSync(icon.src.replace(/^\.\//, ''))) fail(`manifest icon missing: ${icon.src}`);

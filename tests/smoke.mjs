@@ -163,6 +163,15 @@ try {
   check('save adds product', !(await p.isVisible('#modalOverlay.active')) && (await p.textContent('#productList')).includes('Test CSP'));
   check('Italian price format parsed', await p.evaluate(() => items.some(i => i.product === 'Test CSP' && i.price === 1042.5)));
   check('new product is opened in the list', await p.isVisible('.product.open:has-text("Test CSP") .curve'));
+  const markerX = () => p.evaluate(() => {
+    const m = document.querySelector('.product.open .marker'), box = m.parentElement.getBoundingClientRect();
+    return { on: m.classList.contains('show'), x: (m.getBoundingClientRect().left - box.left) / box.width, label: m.textContent };
+  });
+  const seen = [];
+  for (const g of ['1', '0.5', '0.25']) { await p.hover(`.product.open .step[data-goal="${g}"]`); await p.waitForTimeout(750); seen.push(await markerX()); }
+  check('hovering a goal moves the marker to its date', seen.every(s => s.on && s.label) && seen[0].x < seen[1].x && seen[1].x < seen[2].x && Math.abs(seen[2].x - 1 / 1.06) < 0.02, JSON.stringify(seen));
+  await p.hover('.product.open .p-facts');
+  check('marker leaves with the pointer', !(await markerX()).on);
   await p.click('.product:has-text("Test CSP") [data-action="edit"]');
   check('edit opens modal with edit fields', await p.isVisible('#editFields'));
   await p.mouse.click(5, 5);
@@ -196,11 +205,33 @@ try {
     const all = n();
     return type('cuffie') === 1 && type('zzz') === 0 && type('') === all;
   }));
+  check('icon picked from the product name, category as fallback', await p.evaluate(() => {
+    const got = (product, category = 'Altro') => productIcon({ product, category }).match(/#i-([\w-]+)/)[1];
+    return got('Robot aspirapolvere') === 'robot-vacuum' && got('GeForce RTX 5060') === 'gpu' && got('Dock eGPU') === 'gpu-dock' &&
+      got('iPad mini 5') === 'tablet-home' && got('iPad Air 4') === 'tablet-full' && got('MacBook Pro 16"') === 'laptop-bar' &&
+      got('MacBook Pro 16 M3') === 'laptop-notch' && got('Qualcosa', 'Gaming') === 'Gaming' &&
+      PRODUCT_ICONS.every(([, name]) => document.getElementById('i-' + name));
+  }));
   check('dynamic styles applied via CSSOM', await p.$eval('.bar i', el => el.style.width !== '' && !el.hasAttribute('data-css')));
 
   for (let i = 0; i < 7; i++) await p.click('header h1 .logo');
   check('easter egg after 7 logo taps', (await p.textContent('#toastWrap').catch(() => '') || '').includes('caffè'));
   check('no JS errors in robustness run', !errs.length, errs.join(' | '));
+
+  {
+    // Touch has no hover: a tap shows the goal on the curve, a second tap hides it
+    const c = await newCtx({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    await c.addInitScript(rows => localStorage.setItem('diluizione_data', JSON.stringify({ items: rows, lastModified: '2024-01-01T00:00:00.000Z' })), SAMPLE);
+    const q = await c.newPage(); const qerrs = watchErrors(q);
+    await q.goto(URL_);
+    await q.tap('.product[data-id="s1"] .product-head');
+    await q.waitForTimeout(400);
+    const on = () => q.evaluate(() => !!document.querySelector('.marker.show'));
+    await q.tap('.step[data-goal="0.5"]'); const first = await on();
+    await q.tap('.step[data-goal="0.5"]'); const second = await on();
+    check('tap shows and hides the goal marker', first && !second && !qerrs.length, qerrs.join(' | '));
+    await c.close();
+  }
 
   // Gist sync against a mocked GitHub API
   const REMOTE = { items: [{ id: 'real', product: 'Dato vero', date: '2024-01-01', price: 100, category: 'Audio' }], lastModified: '2025-01-01T00:00:00.000Z' };
