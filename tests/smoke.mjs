@@ -185,6 +185,17 @@ try {
   let sc = await scrubState();
   check('dragging the point previews a future cost', sc.away && Math.abs(sc.day / sc.max - 0.5) < 0.02 && sc.tip.includes('tra ') &&
     sc.tip.includes((sc.price / sc.day).toFixed(2).replace('.', ',')), JSON.stringify(sc));
+  {
+    // The point must move while the pointer moves, not only when it stops
+    const d = await p.locator('.product.open .scrub-dot').boundingBox(), y = d.y + d.height / 2;
+    await p.mouse.move(d.x + d.width / 2, y); await p.mouse.down();
+    await p.evaluate(() => { window.days = []; const f = () => { if (!window.days) return; window.days.push(scrub.day); requestAnimationFrame(f); }; requestAnimationFrame(f); });
+    for (let k = 1; k <= 60; k++) { await p.mouse.move(d.x + d.width / 2 - k * 3, y); await p.waitForTimeout(8); }
+    const days = await p.evaluate(() => { const l = days; window.days = null; return l; });
+    await p.mouse.up(); await p.waitForTimeout(700);
+    const still = days.slice(5, -3).filter((v, i, l) => i && v === l[i - 1]).length;
+    check('the point follows a moving pointer frame by frame', days.length > 15 && still < days.length / 3, `${still} still frames of ${days.length}`);
+  }
   await grab(1.5); sc = await scrubState();
   check('drag stops at the end of the chart', sc.day === sc.max);
   await p.mouse.move(0, 300, { steps: 5 }); await p.waitForTimeout(700); sc = await scrubState(); await p.mouse.up();

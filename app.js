@@ -1288,48 +1288,63 @@ function scrubTexts({ item, c }, d) {
   }
   return [fmtEur(item.price / d) + ' al giorno', when];
 }
+// Runs every frame of a drag: only what changed is written, and the readout is
+// measured only when its text is new
 function drawScrub(s) {
-  const { curve, item, c } = s, d = Math.max(1, Math.round(s.day)), cost = item.price / d;
-  const tip = curve.querySelector('.scrub-tip');
-  const [price, when] = scrubTexts(s, d);
-  tip.firstChild.textContent = price;
-  tip.lastChild.textContent = when;
-  const W = curve.clientWidth, half = tip.offsetWidth / 2, x = c.x(s.day);
-  // Layers as large as the chart: a percentage is a position on it
-  curve.querySelector('.scrub').style.transform = `translateX(${x * 100}%)`;
-  curve.querySelector('.scrub-y').style.transform = `translateY(${c.y(s.day) * 100}%)`;
-  curve.querySelector('.curve-used').style.clipPath = `inset(-10px ${100 - x * 100}% -10px -10px)`;
-  tip.style.transform = `translateX(${Math.max(0, Math.min(W - 2 * half, x * W - half))}px)`;
-  curve.dataset.level = getLevel(cost);
+  const { curve, item, c } = s, d = Math.max(1, Math.round(s.day)), x = c.x(s.day);
+  const el = s.el || (s.el = { tip: curve.querySelector('.scrub-tip'), dot: curve.querySelector('.scrub-dot'), x: curve.querySelector('.scrub'),
+    y: curve.querySelector('.scrub-y'), used: curve.querySelector('.curve-used'), card: curve.closest('.product') });
   const away = d !== c.days || !!s.drag;
-  curve.classList.toggle('away', away);
-  const card = curve.closest('.product');
-  card.classList.toggle('scrubbing', away);
-  // Goals light up as the point passes them
-  card.querySelectorAll('.step').forEach(b => b.classList.toggle('on', cost <= Number(b.dataset.goal)));
+  if (d !== s.shown || away !== s.away) {
+    const [price, when] = scrubTexts(s, d), cost = item.price / d, level = String(getLevel(cost));
+    el.tip.firstChild.textContent = price;
+    el.tip.lastChild.textContent = when;
+    if (curve.dataset.level !== level) curve.dataset.level = level;
+    curve.classList.toggle('away', away);
+    el.card.classList.toggle('scrubbing', away);
+    // Goals light up as the point passes them
+    el.card.querySelectorAll('.step').forEach(b => b.classList.toggle('on', cost <= Number(b.dataset.goal)));
+    s.shown = d;
+    s.away = away;
+    s.width = curve.clientWidth;
+    s.tipWidth = el.tip.offsetWidth;
+  }
+  // Layers as large as the chart: a percentage is a position on it
+  el.x.style.transform = `translateX(${x * 100}%)`;
+  el.y.style.transform = `translateY(${c.y(s.day) * 100}%)`;
+  el.used.style.clipPath = `inset(-10px ${100 - x * 100}% -10px -10px)`;
+  el.tip.style.transform = `translateX(${Math.max(0, Math.min(s.width - s.tipWidth, x * s.width - s.tipWidth / 2))}px)`;
 }
 function moveScrub(s, target) {
-  s.target = Math.max(1, Math.min(s.c.max, Math.round(target)));
-  const dot = s.curve.querySelector('.scrub-dot');
-  dot.setAttribute('aria-valuenow', s.target);
-  dot.setAttribute('aria-valuetext', scrubTexts(s, s.target).join(', '));
-  cancelAnimationFrame(s.frame);
-  let last = performance.now();
-  const step = now => {
-    if (!s.curve.isConnected) return;
-    const k = reducedMotion.matches ? 1 : 1 - Math.exp(-Math.max(0, now - last) / 55);
-    last = now;
-    s.day += (s.target - s.day) * k;
-    const settled = Math.abs(s.target - s.day) < Math.max(0.5, s.c.span / 3000);
-    if (settled) s.day = s.target;
-    drawScrub(s);
-    if (!settled) s.frame = requestAnimationFrame(step);
-  };
-  s.frame = requestAnimationFrame(step);
+  target = Math.max(1, Math.min(s.c.max, target));
+  // Whole days only at rest: on a young product a day is many pixels wide
+  s.target = s.drag ? target : Math.round(target);
+  if (!s.drag) {
+    const dot = s.curve.querySelector('.scrub-dot');
+    dot.setAttribute('aria-valuenow', s.target);
+    dot.setAttribute('aria-valuetext', scrubTexts(s, s.target).join(', '));
+  }
+  // One loop chases the latest target. Restarting it on every pointer event would
+  // freeze the point for as long as the pointer keeps moving
+  if (!s.frame) { s.last = 0; s.frame = requestAnimationFrame(now => stepScrub(s, now)); }
+}
+function stepScrub(s, now) {
+  s.frame = 0;
+  if (!s.curve.isConnected) return;
+  const dt = s.last ? Math.min(100, now - s.last) : 16;
+  s.last = now;
+  // Close behind the pointer once it holds the point, softer on jumps
+  const k = reducedMotion.matches ? 1 : 1 - Math.exp(-dt / (s.drag && s.drag.held ? 14 : 60));
+  s.day += (s.target - s.day) * k;
+  const left = Math.abs(s.target - s.day) / s.c.span;
+  if (s.drag && left < 0.01) s.drag.held = true;
+  if (left < 0.0003) s.day = s.target;
+  drawScrub(s);
+  if (s.day !== s.target) s.frame = requestAnimationFrame(t => stepScrub(s, t));
 }
 // Pointer position -> day, with a light pull towards today, the goals and the purchase
 function dayAt(s, clientX) {
-  const box = s.curve.getBoundingClientRect(), { c, item } = s;
+  const box = s.drag ? s.drag.box : s.curve.getBoundingClientRect(), { c, item } = s;
   const px = clientX - box.left - (s.drag ? s.drag.grab : 0);
   if (px <= 2) return 1;
   const near = [[c.days, 7], ...THRESHOLDS.map(t => [Math.ceil(item.price / t), 5])].find(([d, r]) => Math.abs(c.x(d) * box.width - px) <= r);
@@ -1346,7 +1361,7 @@ function initScrub() {
     const dot = curve.querySelector('.scrub-dot'), onDot = e.target === dot;
     const r = dot.getBoundingClientRect();
     // A finger landing on the chart may be starting to scroll the page: wait and see
-    s.drag = { id: e.pointerId, x: e.clientX, grab: onDot ? e.clientX - (r.left + r.width / 2) : 0, waiting: !onDot && e.pointerType !== 'mouse' };
+    s.drag = { id: e.pointerId, x: e.clientX, box: curve.getBoundingClientRect(), held: onDot, grab: onDot ? e.clientX - (r.left + r.width / 2) : 0, waiting: !onDot && e.pointerType !== 'mouse' };
     curve.setPointerCapture(e.pointerId);
     dot.focus({ preventScroll: true, focusVisible: false });
     if (s.drag.waiting) return;
