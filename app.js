@@ -1047,6 +1047,48 @@ function closeSettings() { closeOverlay('settingsOverlay'); }
 
 // ---- RENDER ----
 const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+// The icon of a product comes from its name: first match wins, so models that
+// look different come before the generic words. No match: the category's icon
+const PRODUCT_ICONS = [
+  [/macbook.*\bm\d\b/, 'laptop-notch'], // Apple silicon
+  [/macbook pro 1[56]|touch ?bar/, 'laptop-bar'],
+  [/macbook/, 'laptop-notch'],
+  [/chuwi|chromebook|lapbook/, 'laptop-bezel'],
+  [/ipad mini( [1-5]\b|$)|ipad [5-9]\b/, 'tablet-home'],
+  [/ipad/, 'tablet-full'],
+  [/galaxy tab|\bs pen\b/, 'tablet-pen'],
+  [/iphone 1[12]\b(?! pro)/, 'phone-dual'],
+  [/airpods 3/, 'earbuds-case'],
+  [/airpods(?! max)|earbuds|galaxy buds|auricolari/, 'earbuds'],
+  [/apple watch.*\b1\d\b/, 'watch-wide'],
+  [/apple watch/, 'watch-frame'],
+  [/\bring\b(?! (video|door|cam|alarm))|anello/, 'ring'],
+  [/\bmavic|\bdji (mini|air)\b|drone/, 'drone-camera'],
+  [/tough|\btg-?\d|gopro|action cam/, 'camera-rugged'],
+  [/e-?gpu/, 'gpu-dock'],
+  [/geforce|\b[rg]tx\b|radeon|scheda (video|grafica)/, 'gpu'],
+  [/mac mini|mac studio/, 'desktop-slab'],
+  [/\bnuc\b/, 'minipc-lid'],
+  [/mini ?pc|gmktec|beelink|minisforum/, 'minipc-fan'],
+  [/\bomen\b|\btower\b|pc (gaming|fisso)/, 'desktop-tower'],
+  [/monitor|display/, 'monitor-stand'],
+  [/\bromo\b|roomba|roborock|dreame|robot (aspirapolvere|lavapavimenti)/, 'robot-vacuum'],
+  [/reachy|\brobot\b/, 'robot-antennas'],
+  [/tiiny|\bai (pocket|box)/, 'ai-box'],
+  [/lomi\b|compost/, 'composter'],
+  [/compressore|gonfiatore|pompa/, 'air-pump'],
+  [/spazzola|scrubber/, 'spin-brush'],
+  [/kindle|kobo|e-?reader/, 'e-reader'],
+  [/speaker|homepod|soundbar|altoparlante|\becho\b/, 'speaker'],
+  [/router|modem|access point/, 'router'],
+  [/tastiera|keyboard/, 'keyboard'],
+  [/stampante|printer/, 'printer'],
+];
+function productIcon(item) {
+  const name = item.product.toLowerCase();
+  const rule = PRODUCT_ICONS.find(([re]) => re.test(name));
+  return rule ? `<svg class="icon icon-product" aria-hidden="true"><use href="#i-${rule[1]}"/></svg>` : icon(item.category);
+}
 const plural = (n, one, many) => n.toLocaleString('it-IT') + ' ' + (n === 1 ? one : many);
 function fmtDuration(days) {
   if (days < 60) return plural(days, 'giorno', 'giorni');
@@ -1111,7 +1153,7 @@ function renderScale() {
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const hi = clamp(Math.max(...cpds), 2, 6), lo = clamp(Math.min(...cpds), 0.05, 0.12);
   const crowd = active.length > 30 ? 0.75 : 1;
-  const rMax = (W < 600 ? 23 : 32) * crowd, rMin = (W < 600 ? 13 : 16) * crowd;
+  const rMax = (W < 600 ? 23 : 32) * crowd, rMin = (W < 600 ? 16 : 19) * crowd;
   const X = v => rMax + (W - 2 * rMax) * Math.log(hi / clamp(v, lo, hi)) / Math.log(hi / lo);
   const maxPrice = Math.max(...active.map(i => i.price));
   const placed = [];
@@ -1130,7 +1172,7 @@ function renderScale() {
   box.innerHTML = `<div class="scale-pool" data-css="left:${goalX}px"></div>
     ${THRESHOLDS.map((t, n) => `<div class="scale-tick${t === GOAL ? ' goal' : ''}" data-css="left:${X(t)}px">${t !== GOAL && X(THRESHOLDS[n + 1]) - X(t) < 52 ? '' : `<span>${fmt(t)}\u00A0€</span>`}</div>`).join('')}
     ${bubbles.map(b => `<button type="button" tabindex="-1" class="bubble${filterCategory !== 'all' && b.item.category !== filterCategory ? ' dim' : ''}" data-level="${getLevel(b.cpd)}" data-action="showProduct" data-id="${escapeHtml(b.item.id)}"
-      aria-label="${escapeHtml(b.item.product)}, ${fmtEur(b.cpd)} al giorno" data-css="left:${b.x}px;top:${cy + b.y}px;width:${2 * b.r}px;height:${2 * b.r}px;animation-delay:${Math.round(b.x / W * 350)}ms">${icon(b.item.category)}</button>`).join('')}
+      aria-label="${escapeHtml(b.item.product)}, ${fmtEur(b.cpd)} al giorno" data-css="left:${b.x}px;top:${cy + b.y}px;width:${2 * b.r}px;height:${2 * b.r}px;animation-delay:${Math.round(b.x / W * 350)}ms">${productIcon(b.item)}</button>`).join('')}
     <div class="scale-ends"><span>Spesa concentrata</span><span>Ben diluita</span></div>
     <div class="scale-tip" id="scaleTip" aria-hidden="true"></div>`;
   box.style.height = H + 'px';
@@ -1246,7 +1288,7 @@ function renderList() {
     const cpd = getCPD(item), progress = getProgressPct(item), open = item.id === openId, id = escapeHtml(item.id);
     return `<article class="product${open ? ' open' : ''}" data-id="${id}" data-level="${getLevel(cpd)}">
       <button type="button" class="product-head num" data-action="toggleProduct" data-id="${id}" aria-expanded="${open}">
-        <span class="tile">${icon(item.category)}</span>
+        <span class="tile">${productIcon(item)}</span>
         <span><span class="p-name">${escapeHtml(item.product) || 'Senza nome'}</span><span class="p-meta">${fmtEur(item.price)}, ${item.retired ? 'usato' : 'da'} ${fmtDuration(getDays(item))}</span></span>
         <span class="p-progress"><span class="bar"><i data-css="width:${progress}%"></i></span><span class="p-pct">${progress >= 100 ? 'Ammortizzato' : fmt(Math.floor(progress), 0) + '%'}</span></span>
         <span class="p-cost"><b>${fmtEur(cpd)}</b><small>al giorno</small></span>

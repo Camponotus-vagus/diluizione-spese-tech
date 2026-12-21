@@ -196,6 +196,13 @@ try {
     const all = n();
     return type('cuffie') === 1 && type('zzz') === 0 && type('') === all;
   }));
+  check('icon picked from the product name, category as fallback', await p.evaluate(() => {
+    const got = (product, category = 'Altro') => productIcon({ product, category }).match(/#i-([\w-]+)/)[1];
+    return got('Robot aspirapolvere') === 'robot-vacuum' && got('GeForce RTX 5060') === 'gpu' && got('Dock eGPU') === 'gpu-dock' &&
+      got('iPad mini 5') === 'tablet-home' && got('iPad Air 4') === 'tablet-full' && got('MacBook Pro 16"') === 'laptop-bar' &&
+      got('MacBook Pro 16 M3') === 'laptop-notch' && got('Qualcosa', 'Gaming') === 'Gaming' &&
+      PRODUCT_ICONS.every(([, name]) => document.getElementById('i-' + name));
+  }));
   check('dynamic styles applied via CSSOM', await p.$eval('.bar i', el => el.style.width !== '' && !el.hasAttribute('data-css')));
 
   for (let i = 0; i < 7; i++) await p.click('header h1 .logo');

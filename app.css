@@ -36,6 +36,7 @@ button{cursor:pointer;border:0;background:none}
 .hero :focus-visible{outline-color:var(--mint)}
 .icon{width:1.25em;height:1.25em;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 .wrap{max-width:1160px;margin:0 auto;padding-left:max(20px,env(safe-area-inset-left));padding-right:max(20px,env(safe-area-inset-right))}
+.icon-product{stroke-width:1.5}
 .num{font-variant-numeric:tabular-nums}
 
 /* Buttons */
@@ -86,7 +87,7 @@ header h1{font-size:1.125rem;display:flex;align-items:center;gap:6px;white-space
 .scale-pool{position:absolute;top:0;bottom:30px;right:0;background:linear-gradient(90deg,rgba(127,229,197,.17),rgba(127,229,197,.05));border-radius:0 var(--radius) var(--radius) 0}
 .scale-ends{position:absolute;bottom:0;left:0;right:0;height:30px;display:flex;align-items:center;justify-content:space-between;font-size:.8125rem;color:var(--hero-dim)}
 .bubble{position:absolute;display:grid;place-items:center;border-radius:50%;background:var(--c);color:#062a2c;transform:translate(-50%,-50%);transition:left .7s var(--ease),top .7s var(--ease),scale .3s var(--spring),box-shadow .2s}
-.bubble .icon{width:56%;height:56%}
+.bubble .icon{width:66%;height:66%}
 .bubble:active{scale:.9}
 .bubble.dim{opacity:.22}
 .intro .bubble{animation:roll .9s var(--ease) backwards}
@@ -135,7 +136,7 @@ main{padding-top:16px;padding-bottom:64px}
 .product{background:var(--surface);border-radius:var(--radius);transition:background-color .2s}
 .product.open{background:var(--raised);box-shadow:0 0 0 1.5px var(--line),0 6px 24px rgba(4,32,34,.08)}
 .product-head{width:100%;display:grid;grid-template-columns:44px minmax(0,1fr) minmax(120px,210px) 104px 20px;gap:4px 16px;align-items:center;padding:14px 16px;text-align:left;border-radius:var(--radius)}
-.tile{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:color-mix(in srgb,var(--c) 15%,transparent);color:var(--c);font-size:1.125rem}
+.tile{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:color-mix(in srgb,var(--c) 15%,transparent);color:var(--c);font-size:1.5rem}
 .p-name{font-weight:600;overflow-wrap:anywhere;display:block}
 .p-meta{font-size:.875rem;color:var(--text-dim);display:block}
 .p-cost{text-align:right;line-height:1.15}
