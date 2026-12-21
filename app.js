@@ -1225,21 +1225,28 @@ function renderCategories() {
   box.scrollLeft = scroll;
 }
 
-// Cost per day over the life of a product: price / days, on a logarithmic height
-function curveSvg(item) {
-  const W = 600, H = 150, days = getDays(item), goalDays = item.price / GOAL;
+// Cost per day over the life of a product: price / days, on a logarithmic height.
+// x(days) and y(cost) are fractions of the chart, 0 to 1
+function curveScale(item) {
+  const days = getDays(item), goalDays = item.price / GOAL;
   const span = Math.max(days, goalDays) * 1.06;
-  if (!isFinite(span) || span < 4) return '';
+  if (!isFinite(span) || span < 4) return null;
   const start = Math.max(1, span / 150);
   const hi = Math.max(item.price / start, 1.2), lo = Math.min(item.price / span, GOAL) * 0.8;
-  const x = d => (d - start) / (span - start) * W;
-  const y = v => 8 + (H - 16) * Math.log(hi / v) / Math.log(hi / lo);
+  return { start, span, now: Math.max(start, days),
+    x: d => (d - start) / (span - start), y: v => 0.05 + 0.9 * Math.log(hi / v) / Math.log(hi / lo) };
+}
+function curveSvg(item) {
+  const c = curveScale(item);
+  if (!c) return '';
+  const W = 600, H = 150, days = getDays(item), { start, span, now: nowD } = c;
+  const x = d => c.x(d) * W, y = v => c.y(v) * H;
   const path = (from, to) => {
     const pts = [];
     for (let k = 0; k <= 48; k++) { const d = from + (to - from) * Math.pow(k / 48, 2); pts.push(x(d).toFixed(1) + ' ' + y(item.price / d).toFixed(1)); }
     return 'M' + pts.join('L');
   };
-  const nowD = Math.max(start, days), line = path(start, nowD), px = x(nowD), py = y(item.price / nowD), gy = y(GOAL);
+  const line = path(start, nowD), px = x(nowD), py = y(item.price / nowD), gy = y(GOAL);
   return `<div class="curve" data-level="${getLevel(getCPD(item))}">
     <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Il costo al giorno scende col tempo: ora ${fmtEur(getCPD(item))}">
       <path class="curve-goal" d="M0 ${gy.toFixed(1)}H${W}"/>
@@ -1249,7 +1256,76 @@ function curveSvg(item) {
     </svg>
     <i class="curve-dot" data-css="left:${px / W * 100}%;top:${py / H * 100}%"></i>
     <span class="curve-label" data-css="top:${gy / H * 100}%">${fmt(GOAL)}\u00A0€</span>
+    <div class="marker" aria-hidden="true"><i class="marker-line"></i><div class="marker-y"><i class="marker-dot"></i></div><span class="marker-label num"></span></div>
   </div>`;
+}
+
+// Pointing at a goal sends a marker from today's point along the curve to the day
+// the goal is (or was) reached. It can change its mind midway: each move starts
+// from where the marker is
+let shownGoal = null; // { marker, item, goal, day, frame }
+function moveMarker(marker, item, to) {
+  const c = curveScale(item), state = shownGoal, from = state.day, t0 = performance.now();
+  const place = d => {
+    state.day = d;
+    // Both layers are as large as the chart, so a percentage is a position on it
+    marker.style.transform = `translateX(${c.x(d) * 100}%)`;
+    marker.querySelector('.marker-y').style.transform = `translateY(${c.y(item.price / d) * 100}%)`;
+  };
+  cancelAnimationFrame(state.frame);
+  const step = now => {
+    if (!marker.isConnected) return;
+    const k = reducedMotion.matches ? 1 : Math.min(1, Math.max(0, now - t0) / 550);
+    place(from + (to - from) * (k < 0.5 ? 4 * k ** 3 : 1 - (2 - 2 * k) ** 3 / 2));
+    if (k < 1) state.frame = requestAnimationFrame(step);
+  };
+  step(t0);
+}
+function showGoal(btn) {
+  const card = btn.closest('.product'), marker = card.querySelector('.marker');
+  const item = items.find(i => i.id === card.dataset.id), c = item && curveScale(item), goal = Number(btn.dataset.goal);
+  if (!marker || !c) return;
+  if (shownGoal && shownGoal.marker !== marker) hideGoal();
+  if (shownGoal && shownGoal.goal === goal) return;
+  if (!shownGoal) shownGoal = { marker, item, day: c.now, frame: 0 };
+  shownGoal.goal = goal;
+  const day = Math.min(c.span, Math.max(c.start, item.price / goal)), date = getMilestoneDate(item, goal);
+  const reached = getThresholdReached(item, goal);
+  marker.dataset.level = reached ? 0 : getLevel(goal);
+  marker.classList.add('show');
+  // The label stays on the side with room
+  marker.classList.toggle('flip', c.x(day) > 0.6);
+  marker.querySelector('.marker-label').textContent = item.retired && !reached ? 'Non raggiunto' : fmtDay(date);
+  card.querySelectorAll('.step').forEach(b => b.setAttribute('aria-pressed', b === btn));
+  moveMarker(marker, item, day);
+}
+function hideGoal() {
+  if (!shownGoal) return;
+  const { marker, item, frame } = shownGoal;
+  cancelAnimationFrame(frame);
+  marker.classList.remove('show');
+  const card = marker.closest('.product');
+  if (card) card.querySelectorAll('.step').forEach(b => b.setAttribute('aria-pressed', 'false'));
+  const c = curveScale(item);
+  if (marker.isConnected && c) moveMarker(marker, item, c.now); // glides back while it fades
+  shownGoal = null;
+}
+// Mouse: hover. Keyboard: focus. Touch: a tap shows it, a second one hides it
+let lastPointer = 'mouse';
+function initGoalMarker() {
+  const list = field('productList');
+  document.addEventListener('pointerdown', e => { lastPointer = e.pointerType; }, true);
+  list.addEventListener('pointerover', e => {
+    if (e.pointerType !== 'mouse') return;
+    const btn = e.target.closest('.step');
+    if (btn) showGoal(btn); else if (!e.target.closest('.steps')) hideGoal();
+  });
+  list.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') hideGoal(); });
+  list.addEventListener('focusin', e => { if (e.target.matches('.step:focus-visible')) showGoal(e.target); });
+  list.addEventListener('focusout', e => { if (e.target.matches('.step') && !(e.relatedTarget && e.relatedTarget.matches('.step'))) hideGoal(); });
+}
+function tapGoal(btn) {
+  if (lastPointer !== 'mouse' && btn.getAttribute('aria-pressed') === 'true') hideGoal(); else showGoal(btn);
 }
 
 function detailHtml(item) {
@@ -1257,7 +1333,7 @@ function detailHtml(item) {
   const steps = THRESHOLDS.map(t => {
     const done = getThresholdReached(item, t), date = getMilestoneDate(item, t);
     const when = done ? 'raggiunto ' + fmtDay(date, 'il ') : item.retired ? 'non raggiunto' : date ? fmtDay(date) + ', tra ' + fmtDuration(daysUntil(date)) : 'molto lontano';
-    return `<li class="${done ? 'done' : ''}"><b>${done ? icon('check') : ''}${fmt(t)}\u00A0€</b><span>${when}</span></li>`;
+    return `<li><button type="button" class="step${done ? ' done' : ''}" data-action="tapGoal" data-goal="${t}" aria-pressed="false"><b>${done ? icon('check') : ''}${fmt(t)}\u00A0€</b><span>${when}</span></button></li>`;
   }).join('');
   const id = escapeHtml(item.id);
   return `<div class="product-inner">
@@ -1448,6 +1524,7 @@ const CLICK_ACTIONS = {
   filterCategory: el => { setFilterCategory(el.dataset.arg); render(); },
   clearFilters: () => { resetFilters(); render(); },
   toggleProduct: el => toggleProduct(el.dataset.id),
+  tapGoal: el => tapGoal(el),
   showProduct: el => showProduct(el.dataset.id),
   edit: el => openModal(el.dataset.id),
   retire: el => retireProduct(el.dataset.id),
@@ -1503,6 +1580,7 @@ async function init() {
   field('productForm').addEventListener('submit', e => { e.preventDefault(); saveProduct(); });
   field('productForm').addEventListener('input', updateForm);
   field('searchInput').addEventListener('input', e => { searchText = e.target.value; renderSearch(); });
+  initGoalMarker();
   field('scale').addEventListener('pointerover', handleScaleHover);
   field('scale').addEventListener('pointerleave', handleScaleHover);
   document.getElementById('fileInput').addEventListener('change', handleImport);
