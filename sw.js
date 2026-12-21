@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'spese-tech-';
-const CACHE_NAME = CACHE_PREFIX + 'v13';
+const CACHE_NAME = CACHE_PREFIX + 'v14';
 const STATIC_ASSETS = [
   './',
   './index.html',
