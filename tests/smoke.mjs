@@ -55,19 +55,23 @@ try {
     // A fresh install ships no personal data: empty state, nothing seeded
     const ctx = await newCtx({ viewport: { width: 360, height: 740 } });
     const p = await ctx.newPage(); const errs = watchErrors(p);
-    await p.goto(URL_); await p.waitForSelector('#tableWrap .empty');
+    await p.goto(URL_); await p.waitForSelector('#productList .empty');
     check('fresh install starts empty', await p.evaluate(() => items.length === 0 && JSON.parse(localStorage.getItem('diluizione_data')).items.length === 0));
     check('no JS errors on empty start', !errs.length, errs.join(' | '));
     await ctx.close();
   }
-  for (const [w, h] of [[320, 640], [360, 740], [1280, 900]]) for (const colorScheme of ['light', 'dark']) {
+  for (const [w, h] of [[320, 640], [360, 740], [820, 1180], [1280, 900]]) for (const colorScheme of ['light', 'dark']) {
     const ctx = await newCtx({ viewport: { width: w, height: h }, colorScheme });
     // The app starts empty: load fictitious sample rows so the table layout is exercised
     await ctx.addInitScript(rows => { if (!localStorage.getItem('diluizione_data')) localStorage.setItem('diluizione_data', JSON.stringify({ items: rows, lastModified: '2024-01-01T00:00:00.000Z' })); }, SAMPLE);
     const p = await ctx.newPage(); const errs = watchErrors(p);
-    await p.goto(URL_); await p.waitForSelector('#tableWrap table');
+    await p.goto(URL_); await p.waitForSelector('#productList .product');
     const [sw, iw] = await p.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
     check(`no horizontal scroll ${w}px ${colorScheme}`, sw <= iw, `${sw}>${iw}`);
+    check(`rows and actions fit ${w}px ${colorScheme}`, await p.evaluate(() => {
+      toggleProduct('s1');
+      return [...document.querySelectorAll('.product *')].every(el => { const r = el.getBoundingClientRect(); return !r.width || (r.left >= 0 && r.right <= innerWidth); });
+    }));
     check(`no JS errors ${w}px ${colorScheme}`, !errs.length, errs.join(' | '));
     await ctx.close();
   }
@@ -81,7 +85,7 @@ try {
     { id: 'a', product: 'Big', date: '2024-01-01', price: 3e7, category: 'Altro' },
     { id: 'b', product: 'Ok', date: '2024-01-01', price: 100, category: 'Audio' }] })));
   await p.reload();
-  check('app renders with oversized price stored', await p.$$eval('#tableWrap tbody tr', r => r.length) === 1);
+  check('app renders with oversized price stored', await p.$$eval('#productList .product', r => r.length) === 1);
 
   await p.evaluate(() => localStorage.setItem('diluizione_data', '{oops'));
   await p.reload();
@@ -126,7 +130,7 @@ try {
     filterCategory = 'Drone';
     items = normalizeItems([{ product: 'a', date: '2024-01-01', price: 10, category: 'Audio' }]);
     render();
-    return filterCategory === 'all' && document.querySelectorAll('#tableWrap tbody tr').length === 1;
+    return filterCategory === 'all' && document.querySelectorAll('#productList .product').length === 1;
   }));
   check('second confirm cancels the first', await p.evaluate(async () => {
     const first = showConfirm('a');
@@ -141,29 +145,58 @@ try {
     localStorage.clear();
     localStorage.setItem('diluizione_data', JSON.stringify({ items: [...rows, { id: 'd', product: 'Drone di prova', date: '2021-05-01', price: 800, category: 'Drone' }], lastModified: '2024-01-01T00:00:00.000Z' }));
   }, SAMPLE);
-  await p.reload(); await p.waitForSelector('#tableWrap table');
+  await p.reload(); await p.waitForSelector('#productList .product');
+  await p.click('[data-action="toggleSettings"]');
+  check('settings open', await p.isVisible('#settingsPanel'));
   await p.click('[data-action="setTheme"][data-arg="light"]');
   check('theme button works', await p.getAttribute('html', 'data-theme') === 'light');
-  await p.click('[data-action="toggleSettings"]');
-  check('settings toggle works', await p.isVisible('#settingsPanel'));
-  await p.click('[data-action="toggleSettings"]');
-  check('settings toggle hides again', !(await p.isVisible('#settingsPanel')));
+  await p.keyboard.press('Escape');
+  await p.waitForSelector('#settingsPanel', { state: 'hidden' });
+  check('Escape closes settings and restores focus', await p.evaluate(() => document.activeElement.dataset.action === 'toggleSettings'));
   await p.click('header [data-action="openModal"]');
   check('add button opens modal', await p.isVisible('#modalOverlay.active') && !(await p.isVisible('#editFields')));
-  await p.fill('#fProduct', 'Test CSP'); await p.fill('#fPrice', '42');
-  await p.click('[data-action="saveProduct"]');
-  check('save adds product', !(await p.isVisible('#modalOverlay.active')) && (await p.textContent('#tableWrap')).includes('Test CSP'));
-  await p.click('tbody tr:has-text("Test CSP") [data-action="edit"]');
+  await p.click('#modalSaveBtn');
+  check('empty form shows the error next to the field', (await p.textContent('#fProductErr')).length > 0 && await p.isVisible('#modalOverlay.active'));
+  await p.fill('#fProduct', 'Test CSP'); await p.fill('#fPrice', '1.042,50');
+  check('form previews the cost per day', (await p.textContent('#preview')).includes('1.042,50'));
+  await p.press('#fPrice', 'Enter');
+  check('save adds product', !(await p.isVisible('#modalOverlay.active')) && (await p.textContent('#productList')).includes('Test CSP'));
+  check('Italian price format parsed', await p.evaluate(() => items.some(i => i.product === 'Test CSP' && i.price === 1042.5)));
+  check('new product is opened in the list', await p.isVisible('.product.open:has-text("Test CSP") .curve'));
+  await p.click('.product:has-text("Test CSP") [data-action="edit"]');
   check('edit opens modal with edit fields', await p.isVisible('#editFields'));
   await p.mouse.click(5, 5);
   check('click on overlay closes modal', !(await p.isVisible('#modalOverlay.active')));
-  await p.click('tbody tr:has-text("Test CSP") [data-action="delete"]');
-  await p.click('[data-action="closeConfirm"][data-arg="true"]');
-  check('delete via confirm dialog', !(await p.textContent('#tableWrap')).includes('Test CSP'));
-  await p.selectOption('[data-change="filterCategory"]', 'Drone');
-  check('category filter works', await p.$$eval('#tableWrap tbody tr', r => r.length) === 1);
-  await p.selectOption('[data-change="filterCategory"]', 'all');
-  check('dynamic styles applied via CSSOM', await p.$eval('.progress-fill', el => el.style.width !== '' && !el.hasAttribute('data-css')));
+  const inList = async () => (await p.textContent('#productList')).includes('Test CSP');
+  await p.click('.product:has-text("Test CSP") [data-action="delete"]');
+  check('delete acts at once', !(await inList()));
+  await p.click('.toast:has-text("eliminato") button');
+  check('delete can be undone, tombstone included', await inList() && await p.evaluate(() => !Object.keys(deleted).length));
+  await p.click('.product:has-text("Test CSP") [data-action="retire"]');
+  check('retire moves the product out of the active list', !(await inList()));
+  await p.click('[data-action="setView"][data-arg="retired"]');
+  check('retired view lists it', await inList() && await p.isVisible('#retiredSummary'));
+  await p.click('.toast:has-text("ritirato") button');
+  check('retire can be undone', await p.evaluate(() => view === 'active' && items.some(i => i.product === 'Test CSP' && !i.retired && i.retiredDate === null)));
+  await p.waitForTimeout(700); // smooth scroll
+  await p.click('.bubble[data-id="d"]');
+  check('bubble opens its product', await p.isVisible('.product.open[data-id="d"]'));
+  check('goal reached is celebrated once', await p.evaluate(() => {
+    const n = () => [...document.querySelectorAll('.toast')].filter(t => t.textContent.includes('Traguardo')).length;
+    items.find(i => i.id === 'd').date = '2000-01-01'; render(); const first = n(); render();
+    const again = n(); items.find(i => i.id === 'd').date = '2021-05-01'; render();
+    return first === 1 && again === 1;
+  }));
+  await p.click('[data-action="filterCategory"][data-arg="Drone"]');
+  check('category filter works', await p.$$eval('#productList .product', r => r.length) === 1);
+  await p.click('[data-action="filterCategory"][data-arg="all"]');
+  check('search filters the list', await p.evaluate(() => {
+    const input = document.getElementById('searchInput'), n = () => document.querySelectorAll('#productList .product').length;
+    const type = v => { input.value = v; input.dispatchEvent(new Event('input')); return n(); };
+    const all = n();
+    return type('cuffie') === 1 && type('zzz') === 0 && type('') === all;
+  }));
+  check('dynamic styles applied via CSSOM', await p.$eval('.bar i', el => el.style.width !== '' && !el.hasAttribute('data-css')));
 
   for (let i = 0; i < 7; i++) await p.click('header h1 .logo');
   check('easter egg after 7 logo taps', (await p.textContent('#toastWrap').catch(() => '') || '').includes('caffè'));
@@ -192,7 +225,7 @@ try {
     await q.fill('#inputToken', 'tok'); await q.fill('#inputGistId', gistId); await q.fill('#inputPassphrase', pass);
     await q.click('[data-action="configureSync"]');
   };
-  const synced = q => q.waitForFunction(() => document.getElementById('syncBadge').textContent.includes('🟢') && !syncRunning);
+  const synced = q => q.waitForFunction(() => document.getElementById('syncBadge').dataset.state === 'ok' && !syncRunning);
   // A device already linked to the Gist, with the given local data and last-sync point
   const linkedDevice = async (c, local, base) => {
     const q = await c.newPage(); const qerrs = watchErrors(q);
@@ -213,10 +246,10 @@ try {
     const gist = { content: JSON.stringify(REMOTE) };
     const { c, log } = await syncCtx(gist);
     const q = await c.newPage(); const qerrs = watchErrors(q);
-    await q.goto(URL_); await q.waitForSelector('#tableWrap .empty');
+    await q.goto(URL_); await q.waitForSelector('#productList .empty');
     await configure(q);
     await q.waitForFunction(() => items.length === 1 && items[0].id === 'real');
-    await q.reload(); await q.waitForSelector('#tableWrap table');
+    await q.reload(); await q.waitForSelector('#productList .product');
     await q.waitForTimeout(300);
     check('empty fresh data never overwrites the Gist', !log.some(l => l.method === 'PATCH') && JSON.parse(gist.content).items[0].id === 'real');
     check('no JS errors in sync run', !qerrs.length, qerrs.join(' | '));
@@ -229,10 +262,10 @@ try {
     const q = await c.newPage();
     await q.goto(URL_);
     await q.evaluate(() => localStorage.setItem('diluizione_data', JSON.stringify({ items: [{ id: 'mine', product: 'Locale', date: '2024-01-01', price: 50, category: 'Audio' }], lastModified: '2024-06-01T00:00:00.000Z' })));
-    await q.reload(); await q.waitForSelector('#tableWrap table');
+    await q.reload(); await q.waitForSelector('#productList .product');
     await configure(q);
     await q.click('[data-action="closeConfirm"][data-arg="false"]');
-    await q.waitForFunction(() => document.getElementById('syncBadge').textContent.includes('🟢'));
+    await q.waitForFunction(() => document.getElementById('syncBadge').dataset.state === 'ok');
     check('"Annulla" pushes local data to the Gist', log.some(l => l.method === 'PATCH') && JSON.parse(gist.content).items[0].id === 'mine');
     await c.close();
   }
@@ -285,12 +318,12 @@ try {
     const q = await c.newPage(); const qerrs = watchErrors(q);
     await q.goto(URL_);
     await q.evaluate(() => localStorage.setItem('diluizione_data', JSON.stringify({ items: [{ id: 'secret', product: 'Acquisto segreto', date: '2024-01-01', price: 50, category: 'Audio' }], lastModified: '2024-06-01T00:00:00.000Z' })));
-    await q.reload(); await q.waitForSelector('#tableWrap table');
+    await q.reload(); await q.waitForSelector('#productList .product');
     await configure(q, { gistId: '', pass: 'passphrase-di-prova' });
     await synced(q);
     check('new Gist is created encrypted', !!gist.content && JSON.parse(gist.content).enc && !gist.content.includes('segreto') && !gist.content.includes('2024-01-01'));
     await q.evaluate(() => { items[0].product = 'Modificato'; items[0].updatedAt = nowIso(); afterModification(); });
-    await q.waitForFunction(() => document.getElementById('syncBadge').textContent.includes('🟡'));
+    await q.waitForFunction(() => document.getElementById('syncBadge').dataset.state === 'pending');
     await synced(q);
     check('edits are pushed encrypted', !gist.content.includes('Modificato'));
     check('encryption state shown', (await q.textContent('#syncEncState')).includes('cifrati'));
@@ -342,7 +375,7 @@ try {
   // serves page, scripts and styles from its cache when the network is gone
   const sctx = await newCtx({ serviceWorkers: 'allow', viewport: { width: 360, height: 740 } });
   const sp = await sctx.newPage(); const serrs = watchErrors(sp);
-  await sp.goto(URL_); await sp.waitForSelector('#tableWrap .empty');
+  await sp.goto(URL_); await sp.waitForSelector('#productList .empty');
   await sp.evaluate(() => navigator.serviceWorker.ready);
   await sp.waitForFunction(async () => {
     const keys = await caches.keys();
@@ -350,10 +383,10 @@ try {
     for (const a of ['./index.html', './theme.js', './app.js', './app.css']) if (!(await caches.match(a))) return false;
     return true;
   });
-  await sp.reload(); await sp.waitForSelector('#tableWrap .empty');
+  await sp.reload(); await sp.waitForSelector('#productList .empty');
   check('service worker controls the page', await sp.evaluate(() => !!navigator.serviceWorker.controller));
   await sctx.setOffline(true);
-  await sp.reload(); await sp.waitForSelector('#tableWrap .empty');
+  await sp.reload(); await sp.waitForSelector('#productList .empty');
   check('app shell served offline from cache', await sp.evaluate(() =>
     document.documentElement.hasAttribute('data-theme') &&
     [...document.styleSheets].some(s => s.href && s.href.endsWith('/app.css') && s.cssRules.length > 0)));

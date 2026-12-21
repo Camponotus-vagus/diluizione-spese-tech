@@ -6,11 +6,12 @@ Tracker per l'ammortamento degli acquisti tecnologici. Calcola il costo giornali
 
 ## Funzionalità
 
-- **Dashboard KPI**: spesa totale attiva, costo medio/giorno, prodotti ammortizzati, prossimo traguardo
-- **Grafici**: ranking costo/giorno e spesa per categoria
-- **Gestione prodotti**: aggiungi, modifica, ritira, elimina
-- **Filtri e ordinamento**: per stato, categoria, costo/giorno, prezzo, durata, progresso
-- **Sezione ritirati**: statistiche dettagliate sui prodotti ritirati
+- **Scala di diluizione**: ogni prodotto è una bolla che col tempo si sposta verso la soglia; un tocco apre la sua scheda
+- **Riepilogo**: costo medio al giorno, spesa in uso, prodotti ammortizzati, prossimo traguardo
+- **Scheda prodotto**: curva del costo al giorno, date dei traguardi, note
+- **Gestione prodotti**: aggiungi (con anteprima del costo al giorno), modifica, ritira, elimina; ritiro ed eliminazione si annullano dalla notifica
+- **Categorie, ricerca e ordinamento**: la spesa per categoria fa anche da filtro
+- **Ritirati**: vista separata con statistiche
 - **Import/Export**: JSON e CSV
 - **Sincronizzazione**: tramite GitHub Gist segreto, con cifratura end-to-end opzionale (passphrase)
 - **Backup locali**: copia automatica prima di ogni sostituzione dei dati
@@ -27,11 +28,11 @@ Tracker per l'ammortamento degli acquisti tecnologici. Calcola il costo giornali
 
 ### 2. Configura nell'app
 
-1. Clicca l'icona ⚙️ nell'header
-2. Incolla il token nel campo "Token PAT"
-3. (Opzionale) Inserisci un Gist ID esistente
-4. (Consigliato) Scegli una **passphrase**: i dati vengono cifrati nel browser prima di essere caricati
-5. Clicca **"Configura"**
+1. Apri le **Impostazioni** (icona in alto a destra)
+2. Incolla il token nel campo "Token GitHub"
+3. (Consigliato) Scegli una **passphrase**: i dati vengono cifrati nel browser prima di essere caricati
+4. (Facoltativo) Inserisci un Gist ID esistente
+5. Clicca **"Attiva la sincronizzazione"**
 
 L'app crea automaticamente un Gist segreto se non ne fornisci uno. Sugli altri dispositivi usa lo stesso Gist ID e la stessa passphrase.
 
