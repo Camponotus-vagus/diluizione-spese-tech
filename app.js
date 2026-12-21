@@ -4,7 +4,7 @@ function getSystemTheme() {
 }
 function applyTheme(resolved) {
   document.documentElement.setAttribute('data-theme', resolved);
-  document.querySelector('meta[name="theme-color"]').content = resolved === 'light' ? '#f8fafc' : '#0c0f1a';
+  document.querySelector('meta[name="theme-color"]').content = resolved === 'light' ? '#0b3b3e' : '#08272a';
 }
 function setTheme(mode) {
   localStorage.setItem('theme', mode);
@@ -16,7 +16,6 @@ function updateThemeToggle(mode) {
   const modes = ['light', 'auto', 'dark'];
   btns.forEach((b, i) => {
     const on = modes[i] === mode;
-    b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', on);
   });
 }
@@ -31,16 +30,19 @@ function initTheme() {
 initTheme();
 
 // ---- CONSTANTS ----
-const CAT_COLORS = {Audio:'#f59e0b',Laptop:'#3b82f6',Wearable:'#ec4899',Tablet:'#8b5cf6',Desktop:'#10b981',Smartphone:'#ef4444',Drone:'#06b6d4',Fotografia:'#a855f7',Gaming:'#f97316',Altro:'#6b7280'};
-const CATEGORIES = Object.keys(CAT_COLORS);
+const CATEGORIES = ['Audio','Laptop','Wearable','Tablet','Desktop','Smartphone','Drone','Fotografia','Gaming','Altro']; // each has an icon: #i-<name>
 const THRESHOLDS = [1, 0.50, 0.25];
+const GOAL = 0.25; // €/day: a product at or below this is paid off
 
 // ---- STATE ----
 let items = [];
 let editingId = null;
-let filterStatus = 'all';
+let view = 'active';   // 'active' | 'retired'
+let openId = null;     // product whose details are open
+let searchText = '';
 let filterCategory = localStorage.getItem('filterCategory') || 'all';
-let sortBy = localStorage.getItem('sortBy') || 'cpd_asc';
+const SORTS = ['cpd_asc', 'cpd_desc', 'price_desc', 'days_desc', 'progress_desc'];
+let sortBy = SORTS.includes(localStorage.getItem('sortBy')) ? localStorage.getItem('sortBy') : 'cpd_asc';
 let confirmResolve = null;
 let dataLastModified = null;
 let deleted = Object.create(null); // id -> deletion time, see normalizeDeleted
@@ -59,8 +61,16 @@ function today() {
   return d.toISOString().slice(0, 10);
 }
 function fmtDate(iso) { if (!iso) return '?'; const [y,m,d] = iso.split('-'); return `${d}-${m}-${y}`; }
+// "7 gen 2030"; the prefix becomes "l'" before 1, 8 and 11
+function fmtDay(iso, prefix = '') {
+  const d = new Date(iso + 'T00:00:00Z');
+  if (!iso || isNaN(d)) return '?';
+  if (prefix && [1, 8, 11].includes(d.getUTCDate())) prefix = "l'";
+  return prefix + d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+function daysUntil(iso) { return Math.max(0, Math.round((new Date(iso) - new Date(today())) / 86400000)); }
 function fmt(n, d=2) {
-  return n.toLocaleString('it-IT', {minimumFractionDigits:d, maximumFractionDigits:d});
+  return n.toLocaleString('it-IT', {useGrouping:'always', minimumFractionDigits:d, maximumFractionDigits:d});
 }
 function fmtEur(n) {
   return '€\u00A0' + fmt(n);
@@ -84,15 +94,16 @@ function getThresholdReached(item, threshold) {
   return daysUsed >= daysNeeded;
 }
 function getProgressPct(item) {
-  const daysNeeded = item.price / 0.25;
+  const daysNeeded = item.price / GOAL;
   const daysUsed = getDays(item);
   return Math.min(100, (daysUsed / daysNeeded) * 100);
 }
-function getCPDColor(cpd) {
-  if (cpd <= 0.25) return 'var(--green)';
-  if (cpd <= 0.50) return 'var(--amber)';
-  if (cpd <= 1.00) return 'var(--orange)';
-  return 'var(--red)';
+// 0 = paid off ... 3 = above 1 €/day; app.css maps it to a colour
+function getLevel(cpd) {
+  if (cpd <= GOAL) return 0;
+  if (cpd <= 0.50) return 1;
+  if (cpd <= 1.00) return 2;
+  return 3;
 }
 function getMilestoneDate(item, threshold) {
   const daysNeeded = Math.ceil(item.price / threshold);
@@ -100,14 +111,6 @@ function getMilestoneDate(item, threshold) {
   if (!isFinite(t) || Math.abs(t) > 8.64e15) return null;
   return new Date(t).toISOString().slice(0, 10);
 }
-function getMilestonesTooltip(item) {
-  return THRESHOLDS.map(t => {
-    const reached = getThresholdReached(item, t);
-    const date = fmtDate(getMilestoneDate(item, t));
-    return `${fmt(t,2)}€/g: ${reached ? '✓ ' + date : date}`;
-  }).join('\n');
-}
-
 // ---- PERSISTENCE ----
 function nowIso() { return new Date().toISOString(); }
 function touchData() { dataLastModified = nowIso(); }
@@ -393,7 +396,7 @@ async function encodePayload() {
   return JSON.stringify(pass ? await encryptPayload(localPayload(), pass) : localPayload());
 }
 async function writeRemote(cfg) {
-  setSyncStatus('🔄', 'Push…');
+  setSyncStatus('busy', 'Push…');
   const content = await encodePayload();
   const res = await ghFetch(gistUrl(cfg), cfg, { method: 'PATCH', body: JSON.stringify({ files: { [GIST_FILE]: { content } } }) });
   if (!res.ok) throw new Error(res.status === 404 ? 'Gist non trovato o token senza permesso di scrittura' : 'Push fallito (errore ' + res.status + ')');
@@ -409,7 +412,7 @@ function markSynced(base) {
 // Returns false if the user chose to keep the local data instead.
 async function adoptRemote(remote, { guardEmpty = true } = {}) {
   if (guardEmpty && !remote.items.length && items.length && !items.every(i => remote.deleted[i.id])) {
-    const ok = await showConfirm('Il Gist non contiene prodotti, mentre qui ne hai ' + items.length + '. Svuotare anche questo dispositivo? (Annulla = mantieni i dati locali e caricali sul Gist)');
+    const ok = await showConfirm('Il Gist non contiene prodotti, mentre qui ne hai ' + items.length + '. Svuotare anche questo dispositivo?', { ok: 'Svuota', cancel: 'Mantieni i miei e caricali', danger: true });
     if (!ok) { touchData(); save(); return false; }
   }
   if (items.length) saveBackup(localPayload(), 'prima-del-sync');
@@ -443,7 +446,7 @@ function queueSync(fn) {
   return p;
 }
 async function syncCore(cfg) {
-  setSyncStatus('🔄', 'Sync…');
+  setSyncStatus('busy', 'Sync…');
   const remote = await readRemote(cfg);
   if (!remote.exists) {
     // Gist without our file (new or emptied by hand): upload the local data
@@ -485,7 +488,7 @@ function doSync() {
     const cfg = getSyncConfig();
     if (!cfg) return;
     try { await syncCore(cfg); }
-    catch(e) { setSyncStatus('🔴', 'Errore sync'); reportSyncError(e, 'Sync non riuscito'); }
+    catch(e) { setSyncStatus('error', 'Errore sync'); reportSyncError(e, 'Sync non riuscito'); }
   });
 }
 
@@ -496,7 +499,7 @@ async function configureSync() {
   if (!token) { notify('Inserisci il token PAT', 'error'); return; }
   if (gistId && !/^[a-f0-9]{1,64}$/i.test(gistId)) { notify('Gist ID non valido (sono ammessi solo caratteri esadecimali)', 'error'); return; }
   if (pass && pass.length < 8) { notify('La passphrase deve avere almeno 8 caratteri', 'error'); return; }
-  setSyncStatus('🔄', 'Configurazione…');
+  setSyncStatus('busy', 'Configurazione…');
   const cfg = { token, gistId };
   const prevPass = getPassphrase();
   let stored = false;
@@ -532,7 +535,7 @@ async function configureSync() {
       if (!remote.exists) {
         if (dataLastModified !== SEED_TIMESTAMP) await writeRemote(cfg); else markSynced(null);
       } else if (dataLastModified === SEED_TIMESTAMP ||
-          await showConfirm('Gist collegato. Scaricare i dati remoti sostituendo quelli locali? (Annulla = mantieni i dati locali e caricali sul Gist)')) {
+          await showConfirm('Gist collegato. Quali dati vuoi tenere? Gli altri verranno sostituiti.', { ok: 'Quelli del Gist', cancel: 'Quelli di questo dispositivo' })) {
         // Fresh, untouched data here: the Gist always wins, never ask to overwrite it
         await adoptRemote(remote, { guardEmpty: false });
         markSynced(remote.lastModified);
@@ -545,7 +548,7 @@ async function configureSync() {
     });
   } catch(e) {
     if (!stored) setPassphraseValue(prevPass);
-    setSyncStatus('🔴', 'Errore');
+    setSyncStatus('error', 'Errore');
     notify('Errore configurazione: ' + e.message, 'error', 8000);
   }
 }
@@ -560,14 +563,14 @@ function pushToGist() {
       await readRemote(cfg);
       await writeRemote(cfg);
     } catch(e) {
-      setSyncStatus('🔴', 'Errore push');
+      setSyncStatus('error', 'Errore push');
       reportSyncError(e, 'Push non riuscito');
     }
   });
 }
 
 async function confirmPull() {
-  const ok = await showConfirm('Scaricare i dati dal Gist? I dati locali non sincronizzati verranno sostituiti (ne resta una copia: "Scarica ultimo backup").');
+  const ok = await showConfirm('Scaricare i dati dal Gist? I dati locali non sincronizzati verranno sostituiti (ne resta una copia: "Scarica ultimo backup").', { ok: 'Scarica' });
   if (ok) return pullFromGist();
 }
 
@@ -575,14 +578,14 @@ function pullFromGist() {
   return queueSync(async () => {
     const cfg = getSyncConfig();
     if (!cfg) return;
-    setSyncStatus('🔄', 'Pull…');
+    setSyncStatus('busy', 'Pull…');
     try {
       const remote = await readRemote(cfg);
       if (!remote.exists) throw new Error('il Gist non contiene ancora dati');
       await adoptRemote(remote, { guardEmpty: false });
       markSynced(remote.lastModified);
     } catch(e) {
-      setSyncStatus('🔴', 'Errore pull');
+      setSyncStatus('error', 'Errore pull');
       reportSyncError(e, 'Pull dal Gist non riuscito');
     }
   });
@@ -605,14 +608,14 @@ function setPassphrase() {
     } catch(e) {
       if (e.badPass || e.needPass) setPassphraseValue('');
       updateSyncUI();
-      setSyncStatus('🔴', 'Errore');
+      setSyncStatus('error', 'Errore');
       reportSyncError(e, 'Cifratura non attivata');
     }
   });
 }
 
 async function removePassphrase() {
-  const ok = await showConfirm('Disattivare la cifratura? I dati sul Gist torneranno leggibili da chiunque abbia il link.');
+  const ok = await showConfirm('Disattivare la cifratura? I dati sul Gist torneranno leggibili da chiunque abbia il link.', { ok: 'Disattiva', danger: true });
   if (!ok) return;
   return queueSync(async () => {
     const cfg = getSyncConfig();
@@ -623,22 +626,25 @@ async function removePassphrase() {
       await writeRemote(cfg);
       notify('Cifratura disattivata', 'info');
     } catch(e) {
-      setSyncStatus('🔴', 'Errore');
+      setSyncStatus('error', 'Errore');
       reportSyncError(e, 'Cifratura non disattivata');
     }
     updateSyncUI();
   });
 }
 
-function disconnectSync() {
+async function disconnectSync() {
+  const ok = await showConfirm('Disconnettere questo dispositivo? I prodotti restano qui e sul Gist; token e passphrase vengono dimenticati, quindi assicurati di averli.', { ok: 'Disconnetti', danger: true });
+  if (!ok) return;
   ['sync_token', 'sync_gist_id', 'sync_last', 'sync_base', 'sync_passphrase'].forEach(k => localStorage.removeItem(k));
   keyCache = null;
   updateSyncUI();
 }
 
-function setSyncStatus(emoji, text) {
+function setSyncStatus(state, text) { // ok | busy | pending | error
   const badge = document.getElementById('syncBadge');
-  badge.textContent = emoji + ' ' + text;
+  badge.textContent = text;
+  badge.dataset.state = state;
   badge.hidden = false;
 }
 function updateSyncUI() {
@@ -648,17 +654,17 @@ function updateSyncUI() {
   if (cfg) {
     configForm.hidden = true;
     statusPanel.hidden = false;
-    document.getElementById('syncStatusText').textContent = '🟢 Connesso';
+    document.getElementById('syncStatusText').textContent = 'Connesso a GitHub';
     document.getElementById('syncGistLink').innerHTML = '<a href="https://gist.github.com/' + encodeURIComponent(cfg.gistId) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(cfg.gistId.slice(0,12)) + '…</a>';
     const lastSync = localStorage.getItem('sync_last');
-    document.getElementById('syncLastTime').textContent = lastSync ? 'Ultimo sync: ' + new Date(lastSync).toLocaleString('it-IT') : '';
+    document.getElementById('syncLastTime').textContent = lastSync ? 'Ultima sincronizzazione: ' + new Date(lastSync).toLocaleString('it-IT') : '';
     const encrypted = !!getPassphrase();
     document.getElementById('syncEncState').textContent = encrypted
-      ? '🔒 Dati cifrati sul Gist'
-      : '⚠️ Dati in chiaro sul Gist: chiunque abbia il link del Gist può leggerli';
+      ? 'Dati cifrati sul Gist'
+      : 'Attenzione: dati in chiaro, chiunque abbia il link del Gist può leggerli';
     document.getElementById('encSetRow').hidden = encrypted;
     document.getElementById('encRemoveBtn').hidden = !encrypted;
-    setSyncStatus('🟢', 'Sync');
+    setSyncStatus('ok', 'Sincronizzato');
   } else {
     configForm.hidden = false;
     statusPanel.hidden = true;
@@ -681,7 +687,7 @@ function afterModification() {
 
 function schedulePush() {
   if (!getSyncConfig()) return;
-  setSyncStatus('🟡', 'Non sincronizzato');
+  setSyncStatus('pending', 'Non sincronizzato');
   clearTimeout(pushTimer);
   pushTimer = setTimeout(runPush, 2000);
 }
@@ -693,19 +699,105 @@ function runPush() {
 }
 
 // ---- TOAST ----
-function notify(msg, type = 'info', duration) {
+// action: { label, run } adds a button (e.g. "Annulla"). Hovering or focusing the
+// toast stops its timer, so an undo never vanishes from under the pointer
+function notify(msg, type = 'info', duration, action) {
   let wrap = document.getElementById('toastWrap');
   if (!wrap) { wrap = document.createElement('div'); wrap.id = 'toastWrap'; wrap.className = 'toast-wrap'; document.body.appendChild(wrap); }
   const t = document.createElement('div');
   t.className = 'toast toast-' + type;
   t.setAttribute('role', type === 'error' ? 'alert' : 'status');
-  t.textContent = msg;
+  const text = document.createElement('span');
+  text.textContent = msg;
+  t.appendChild(text);
+  let timer = null;
+  const close = () => { clearTimeout(timer); t.classList.add('toast-out'); setTimeout(() => t.remove(), 300); };
+  const arm = () => { clearTimeout(timer); timer = setTimeout(close, duration || (type === 'error' ? 5000 : 3000)); };
+  if (action) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = action.label;
+    btn.addEventListener('click', () => { close(); action.run(); }, { once: true });
+    t.appendChild(btn);
+  }
+  for (const ev of ['pointerenter', 'focusin']) t.addEventListener(ev, () => clearTimeout(timer));
+  for (const ev of ['pointerleave', 'focusout']) t.addEventListener(ev, arm);
   wrap.appendChild(t);
-  setTimeout(() => { t.classList.add('toast-out'); setTimeout(() => t.remove(), 300); }, duration || (type === 'error' ? 5000 : 3000));
+  while (wrap.children.length > 3) wrap.firstChild.remove();
+  arm();
 }
 
-// ---- FOCUS MANAGEMENT (modal/confirm a11y) ----
-let lastFocused = null;
+// ---- MOTION ----
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+// A few falling drops, for the moment a product is paid off
+function splash() {
+  if (reducedMotion.matches) return;
+  for (let i = 0; i < 22; i++) {
+    const d = document.createElement('i');
+    d.className = 'splash';
+    d.style.left = (8 + Math.random() * 84) + 'vw';
+    d.style.top = '-20px';
+    d.style.background = 'var(--h' + (i % 5 ? 0 : 1) + ')';
+    document.body.appendChild(d);
+    const size = 0.6 + Math.random() * 1.4;
+    d.animate([
+      { transform: `translateY(0) rotate(-45deg) scale(${size})`, opacity: 1 },
+      { transform: `translateY(${50 + Math.random() * 45}vh) rotate(-45deg) scale(${size})`, opacity: 0 }
+    ], { duration: 900 + Math.random() * 900, delay: Math.random() * 350, easing: 'cubic-bezier(.5,0,.9,.6)', fill: 'both' }).finished
+      .catch(() => {}).then(() => d.remove());
+  }
+}
+// Numbers roll to their new value; el.dataset keeps the last one shown
+const shownNumbers = {};
+function rollNumber(el, key, to, format) {
+  const from = shownNumbers[key] ?? 0;
+  shownNumbers[key] = to;
+  el.textContent = format(to);
+  if (reducedMotion.matches || from === to || document.hidden) return;
+  const start = performance.now();
+  const step = now => {
+    if (!el.isConnected || shownNumbers[key] !== to) return;
+    const k = Math.min(1, (now - start) / 800), eased = 1 - Math.pow(1 - k, 4);
+    el.textContent = format(k === 1 ? to : from + (to - from) * eased);
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+// Rows glide to their new place after a sort, a filter, an insertion or a removal
+function rowPositions() {
+  const map = new Map();
+  if (!reducedMotion.matches) document.querySelectorAll('#productList .product').forEach(el => map.set(el.dataset.id, el.getBoundingClientRect().top));
+  return map;
+}
+function animateRows(before) {
+  if (!before.size) return;
+  const moves = [];
+  document.querySelectorAll('#productList .product').forEach(el => {
+    const top = el.getBoundingClientRect().top;
+    if (top > innerHeight + 200 || top < -400) return; // off screen: nothing to see
+    moves.push([el, before.has(el.dataset.id) ? before.get(el.dataset.id) - top : null]);
+  });
+  const opts = { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' };
+  for (const [el, dy] of moves) {
+    if (dy === null) el.animate([{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }], opts);
+    else if (Math.abs(dy) > 1) el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], opts);
+  }
+}
+
+// ---- OVERLAYS (focus and keyboard) ----
+const openers = {}; // overlay id -> element that had the focus before it opened
+function openOverlay(id, focusEl) {
+  const ov = document.getElementById(id);
+  if (!ov.classList.contains('active')) openers[id] = document.activeElement;
+  ov.classList.add('active');
+  if (focusEl) focusEl.focus({ preventScroll: true });
+}
+function closeOverlay(id) {
+  document.getElementById(id).classList.remove('active');
+  const el = openers[id];
+  delete openers[id];
+  if (el && el.isConnected && el.focus) el.focus({ preventScroll: true });
+}
 function getFocusable(container) {
   return Array.from(container.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
     .filter(el => el.offsetParent !== null);
@@ -719,128 +811,166 @@ function trapFocus(e, container) {
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 }
 function handleGlobalKeydown(e) {
-  const confirmOv = document.getElementById('confirmOverlay');
-  const modalOv = document.getElementById('modalOverlay');
-  if (confirmOv.classList.contains('active')) {
-    if (e.key === 'Escape') closeConfirm(false);
-    else trapFocus(e, confirmOv);
-  } else if (modalOv.classList.contains('active')) {
-    if (e.key === 'Escape') closeModal();
-    else trapFocus(e, modalOv);
+  for (const [id, close] of [['confirmOverlay', () => closeConfirm(false)], ['modalOverlay', closeModal], ['settingsOverlay', closeSettings]]) {
+    const ov = document.getElementById(id);
+    if (!ov.classList.contains('active')) continue;
+    if (e.key === 'Escape') close(); else trapFocus(e, ov);
+    return;
   }
 }
 
 // ---- CONFIRM ----
-function showConfirm(msg) {
+function showConfirm(msg, { ok = 'Conferma', cancel = 'Annulla', danger = false } = {}) {
   return new Promise(resolve => {
-    // A second dialog (e.g. a sync prompt during a delete) cancels the first
+    // A second dialog (e.g. a sync prompt during an import) cancels the first
     // instead of leaving its promise pending forever
     if (confirmResolve) confirmResolve(false);
     confirmResolve = resolve;
-    lastFocused = document.activeElement;
     document.getElementById('confirmMsg').textContent = msg;
-    document.getElementById('confirmOverlay').classList.add('active');
-    const cancelBtn = document.querySelector('#confirmOverlay .confirm-actions button');
-    if (cancelBtn) cancelBtn.focus();
+    const okBtn = document.getElementById('confirmBtn'), cancelBtn = document.getElementById('confirmCancel');
+    okBtn.textContent = ok;
+    okBtn.className = 'btn ' + (danger ? 'btn-danger' : 'btn-primary');
+    cancelBtn.textContent = cancel;
+    openOverlay('confirmOverlay', cancelBtn);
   });
 }
 function closeConfirm(result) {
-  document.getElementById('confirmOverlay').classList.remove('active');
+  closeOverlay('confirmOverlay');
   if (confirmResolve) { confirmResolve(result); confirmResolve = null; }
-  if (lastFocused && lastFocused.focus) { lastFocused.focus(); lastFocused = null; }
 }
 
-// ---- MODAL ----
+// ---- PRODUCT FORM ----
+const field = id => document.getElementById(id);
+// Accepts what people type or paste: "1.234,56", "1234.56", "€ 99"
+function parsePrice(text) {
+  let s = String(text).replace(/[€\s\u00A0]/g, '');
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  return /^\d*\.?\d+$|^\d+\.$/.test(s) ? parseFloat(s) : NaN;
+}
+function setCategory(cat) {
+  document.querySelectorAll('[name="fCategory"]').forEach(r => { r.checked = r.value === cat; });
+}
+function getCategory() {
+  const r = document.querySelector('[name="fCategory"]:checked');
+  return r ? r.value : 'Altro';
+}
+function fieldError(id, msg) {
+  const el = field(id);
+  if (msg) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid');
+  field(id + 'Err').textContent = msg;
+  if (msg) el.focus();
+  return false;
+}
+function clearFieldErrors() { ['fProduct', 'fPrice', 'fDate', 'fRetiredDate'].forEach(id => fieldError(id, '')); }
 function openModal(id) {
+  const item = id ? items.find(i => i.id === id) : null;
+  if (id && !item) return;
   editingId = id || null;
-  lastFocused = document.activeElement;
-  const modal = document.getElementById('modalOverlay');
-  document.getElementById('modalTitle').textContent = id ? 'Modifica prodotto' : 'Aggiungi prodotto';
-  document.getElementById('editFields').hidden = !id;
-  if (id) {
-    const item = items.find(i => i.id === id);
-    if (!item) return;
-    document.getElementById('fProduct').value = item.product;
-    document.getElementById('fCategory').value = item.category;
-    document.getElementById('fDate').value = item.date;
-    document.getElementById('fPrice').value = item.price;
-    document.getElementById('fNotes').value = item.notes || '';
-    document.getElementById('fStatus').value = item.retired ? 'retired' : 'active';
-    document.getElementById('fRetiredDate').value = item.retiredDate || '';
-  } else {
-    document.getElementById('fProduct').value = '';
-    document.getElementById('fCategory').value = 'Audio';
-    document.getElementById('fDate').value = today();
-    document.getElementById('fPrice').value = '';
-    document.getElementById('fNotes').value = '';
-    document.getElementById('fStatus').value = 'active';
-    document.getElementById('fRetiredDate').value = '';
-  }
-  modal.classList.add('active');
-  document.getElementById('fProduct').focus();
+  field('modalTitle').textContent = item ? 'Modifica prodotto' : 'Nuovo prodotto';
+  field('modalSaveBtn').textContent = item ? 'Salva' : 'Aggiungi';
+  field('editFields').hidden = !item;
+  field('fProduct').value = item ? item.product : '';
+  setCategory(item ? item.category : filterCategory !== 'all' ? filterCategory : 'Audio');
+  field('fDate').value = item ? item.date : today();
+  field('fDate').max = field('fRetiredDate').max = today();
+  field('fPrice').value = item ? String(item.price).replace('.', ',') : '';
+  field('fNotes').value = item ? item.notes || '' : '';
+  field('fStatus').value = item && item.retired ? 'retired' : 'active';
+  field('fRetiredDate').value = item && item.retiredDate || '';
+  clearFieldErrors();
+  updateForm();
+  field('productForm').scrollTop = 0;
+  openOverlay('modalOverlay', field('fProduct'));
 }
 function closeModal() {
-  document.getElementById('modalOverlay').classList.remove('active');
   editingId = null;
-  if (lastFocused && lastFocused.focus) { lastFocused.focus(); lastFocused = null; }
+  closeOverlay('modalOverlay');
+}
+// What the numbers mean, while they are being typed
+function updateForm() {
+  const retired = !!editingId && field('fStatus').value === 'retired';
+  field('retiredDateGroup').hidden = !retired;
+  const price = parsePrice(field('fPrice').value), date = field('fDate').value;
+  const box = field('preview');
+  box.removeAttribute('data-level');
+  if (!(price > 0 && price <= MAX_PRICE) || !date || date > today()) { box.textContent = ''; return; }
+  const item = { price, date, retired, retiredDate: field('fRetiredDate').value || today() };
+  if (retired && item.retiredDate < date) { box.textContent = ''; return; }
+  const cpd = getCPD(item);
+  box.dataset.level = getLevel(cpd);
+  const strong = document.createElement('b');
+  strong.textContent = fmtEur(cpd) + ' al giorno';
+  const goal = getMilestoneDate(item, GOAL);
+  box.replaceChildren(strong, retired ? 'costo finale' : cpd <= GOAL ? 'già ammortizzato' : goal ? 'ammortizzato ' + fmtDay(goal, 'il ') : '');
 }
 
 function saveProduct() {
-  const product = document.getElementById('fProduct').value.trim();
-  const category = document.getElementById('fCategory').value;
-  const date = document.getElementById('fDate').value;
-  const price = parseFloat(document.getElementById('fPrice').value);
-  const notes = document.getElementById('fNotes').value.trim();
-  if (!product || !date || isNaN(price) || price <= 0) {
-    notify('Compila tutti i campi obbligatori', 'error');
-    (!product ? document.getElementById('fProduct') : !date ? document.getElementById('fDate') : document.getElementById('fPrice')).focus();
-    return;
-  }
-  if (price > MAX_PRICE) { notify('Prezzo troppo alto (max ' + fmtEur(MAX_PRICE) + ')', 'error'); document.getElementById('fPrice').focus(); return; }
-  if (date > today()) { notify('La data di acquisto non può essere nel futuro', 'error'); document.getElementById('fDate').focus(); return; }
-  if (editingId) {
-    const item = items.find(i => i.id === editingId);
+  clearFieldErrors();
+  const product = field('fProduct').value.trim();
+  const category = getCategory();
+  const date = field('fDate').value;
+  const price = parsePrice(field('fPrice').value);
+  const notes = field('fNotes').value.trim();
+  if (!product) return fieldError('fProduct', 'Scrivi il nome del prodotto');
+  if (!(price > 0)) return fieldError('fPrice', 'Scrivi un prezzo, ad esempio 199,90');
+  if (price > MAX_PRICE) return fieldError('fPrice', 'Prezzo troppo alto (massimo ' + fmtEur(MAX_PRICE) + ')');
+  if (!date) return fieldError('fDate', 'Scegli la data di acquisto');
+  if (date > today()) return fieldError('fDate', 'La data non può essere nel futuro');
+  let id = editingId;
+  const isNew = !id;
+  if (id) {
+    const item = items.find(i => i.id === id);
     if (!item) return;
     // Validate everything before touching the item: a rejected edit must leave it intact
-    const retired = document.getElementById('fStatus').value === 'retired';
+    const retired = field('fStatus').value === 'retired';
     let retiredDate = null;
     if (retired) {
-      retiredDate = document.getElementById('fRetiredDate').value || today();
-      if (retiredDate < date) { notify('La data di ritiro non può precedere la data di acquisto', 'error'); document.getElementById('fRetiredDate').focus(); return; }
+      retiredDate = field('fRetiredDate').value || today();
+      if (retiredDate < date) return fieldError('fRetiredDate', 'Non può precedere la data di acquisto');
       // An unchanged date may be a day ahead (retired in a timezone further east)
-      if (retiredDate > today() && retiredDate !== item.retiredDate) { notify('La data di ritiro non può essere nel futuro', 'error'); document.getElementById('fRetiredDate').focus(); return; }
+      if (retiredDate > today() && retiredDate !== item.retiredDate) return fieldError('fRetiredDate', 'La data non può essere nel futuro');
     }
     Object.assign(item, { product, category, date, price, notes, retired, retiredDate, updatedAt: nowIso() });
   } else {
-    items.push({ id: uuid(), product, date, price, category, retired: false, retiredDate: null, notes, updatedAt: nowIso() });
+    id = uuid();
+    items.push({ id, product, date, price, category, retired: false, retiredDate: null, notes, updatedAt: nowIso() });
   }
-  if (afterModification()) closeModal();
+  if (!afterModification()) return;
+  closeModal();
+  showProduct(id);
+  if (isNew) notify('"' + product + '" aggiunto', 'success');
 }
 
-async function retireProduct(id) {
+// Retiring and deleting act at once and can be undone: no dialog in the way
+function retireProduct(id) {
   const item = items.find(i => i.id === id);
   if (!item) return;
-  if (!item.retired) {
-    const ok = await showConfirm('Vuoi ritirare "' + item.product + '"?');
-    if (!ok) return;
-    item.retired = true;
-    item.retiredDate = today();
-  } else {
-    item.retired = false;
-    item.retiredDate = null;
-  }
+  const before = { retired: item.retired, retiredDate: item.retiredDate };
+  item.retired = !item.retired;
+  item.retiredDate = item.retired ? today() : null;
   item.updatedAt = nowIso();
-  afterModification();
+  if (!afterModification()) return;
+  notify('"' + item.product + '" ' + (item.retired ? 'ritirato' : 'di nuovo in uso'), 'success', 8000, { label: 'Annulla', run: () => {
+    const now = items.find(i => i.id === id); // a sync may have replaced the array meanwhile
+    if (!now) return;
+    Object.assign(now, before, { updatedAt: nowIso() });
+    if (afterModification()) showProduct(id);
+  } });
 }
 
-async function deleteProduct(id) {
+function deleteProduct(id) {
   const item = items.find(i => i.id === id);
   if (!item) return;
-  const ok = await showConfirm('Vuoi eliminare "' + item.product + '"?');
-  if (!ok) return;
   items = items.filter(i => i.id !== id);
   deleted[id] = nowIso(); // so a sync does not bring it back from another device
-  afterModification();
+  if (!afterModification()) return;
+  notify('"' + item.product + '" eliminato', 'success', 8000, { label: 'Annulla', run: () => {
+    if (items.some(i => i.id === id)) return;
+    delete deleted[id];
+    items.push({ ...item, updatedAt: nowIso() }); // newer than the deletion, so it wins a merge
+    if (afterModification()) showProduct(id);
+  } });
 }
 
 // ---- IMPORT/EXPORT ----
@@ -867,7 +997,7 @@ function handleImport(event) {
       const normalized = normalizeItems(arr);
       if (!normalized.length) throw new Error('Nessun record valido nel file');
       const dropped = arr.length - normalized.length;
-      const ok = await showConfirm('Sostituire i ' + items.length + ' prodotti attuali con i ' + normalized.length + ' del file? (Consiglio: esporta prima un backup)');
+      const ok = await showConfirm('Sostituire i ' + items.length + ' prodotti attuali con i ' + normalized.length + ' del file? (Consiglio: esporta prima un backup)', { ok: 'Sostituisci', danger: true });
       if (!ok) return;
       // The file replaces everything: products missing from it count as deleted,
       // and the imported ones as just edited, so a sync keeps the import
@@ -877,6 +1007,7 @@ function handleImport(event) {
       for (const i of normalized) { i.updatedAt = now; delete deleted[i.id]; }
       items = normalized;
       if (!afterModification()) return;
+      closeSettings();
       notify('Import completato: ' + normalized.length + ' prodotti importati' + (dropped > 0 ? ', ' + dropped + ' record non validi scartati' : '') + '.', 'success');
     } catch(err) {
       notify('Errore importazione: ' + err.message, 'error');
@@ -907,240 +1038,292 @@ function exportCSV() {
   URL.revokeObjectURL(a.href);
 }
 
-// ---- SETTINGS TOGGLE ----
+// ---- SETTINGS ----
 function toggleSettings() {
-  const p = document.getElementById('settingsPanel');
-  p.hidden = !p.hidden;
+  const open = field('settingsOverlay').classList.contains('active');
+  if (open) closeSettings(); else openOverlay('settingsOverlay', document.querySelector('#settingsPanel .btn-icon'));
 }
+function closeSettings() { closeOverlay('settingsOverlay'); }
 
 // ---- RENDER ----
+const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+const plural = (n, one, many) => n.toLocaleString('it-IT') + ' ' + (n === 1 ? one : many);
+function fmtDuration(days) {
+  if (days < 60) return plural(days, 'giorno', 'giorni');
+  const months = Math.floor(days / 30.4375);
+  if (months < 12) return plural(months, 'mese', 'mesi');
+  const y = Math.floor(months / 12), m = months % 12;
+  return plural(y, 'anno', 'anni') + (m ? ' e ' + plural(m, 'mese', 'mesi') : '');
+}
+const inView = i => i.retired === (view === 'retired');
+
 function getFilteredItems() {
-  let list = items.filter(i => !i.retired);
-  if (filterCategory !== 'all') list = list.filter(i => i.category === filterCategory);
-  switch(sortBy) {
+  const q = searchText.trim().toLowerCase();
+  const list = items.filter(i => inView(i) && (filterCategory === 'all' || i.category === filterCategory) &&
+    (!q || (i.product + ' ' + i.category + ' ' + i.notes).toLowerCase().includes(q)));
+  switch (sortBy) {
     case 'cpd_asc': list.sort((a,b) => getCPD(a) - getCPD(b)); break;
+    case 'cpd_desc': list.sort((a,b) => getCPD(b) - getCPD(a)); break;
     case 'price_desc': list.sort((a,b) => b.price - a.price); break;
     case 'days_desc': list.sort((a,b) => getDays(b) - getDays(a)); break;
-    case 'progress_desc': list.sort((a,b) => getProgressPct(b) - getProgressPct(a)); break;
+    // Not there yet first, closest on top; the ones already paid off follow
+    case 'progress_desc': list.sort((a,b) => (getProgressPct(a) >= 100) - (getProgressPct(b) >= 100) || getProgressPct(b) - getProgressPct(a)); break;
   }
   return list;
 }
 
-function renderKPIs() {
-  const active = items.filter(i => !i.retired);
-  const totalActive = active.reduce((s,i) => s + i.price, 0);
-  const totalDays = active.reduce((s,i) => s + getDays(i), 0);
-  const avgCPD = totalDays ? totalActive / totalDays : 0;
-  const amortized = active.filter(i => getCPD(i) <= 0.25);
-  const amortPct = active.length ? (amortized.length / active.length * 100) : 0;
-
-  // Next milestone
-  const notAmortized = active.filter(i => getCPD(i) > 0.25);
-  let nextMilestone = null;
-  if (notAmortized.length) {
-    const msTime = i => Date.parse(getMilestoneDate(i, 0.25)) || Infinity;
-    notAmortized.sort((a,b) => msTime(a) - msTime(b));
-    const closest = notAmortized[0];
-    const mDate = getMilestoneDate(closest, 0.25);
-    const daysLeft = mDate ? Math.max(0, Math.round((new Date(mDate) - new Date(today())) / 86400000)).toLocaleString('it-IT') : '?';
-    nextMilestone = { product: closest.product, date: fmtDate(mDate), daysLeft };
-  }
-
-  document.getElementById('kpiGrid').innerHTML = `
-    <div class="kpi-card">
-      <div class="kpi-label">Spesa attiva totale</div>
-      <div class="kpi-value">${fmtEur(totalActive)}</div>
-      <div class="kpi-sub">${active.length} prodott${active.length===1?'o':'i'} attiv${active.length===1?'o':'i'}</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Costo medio/giorno</div>
-      <div class="kpi-value" data-css="color:${getCPDColor(avgCPD)}">${fmt(avgCPD,2)} €/g</div>
-      <div class="kpi-sub">media ponderata (spesa/giorni)</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Ammortizzati &le;0,25€/g</div>
-      <div class="kpi-value" data-css="color:var(--green)">${amortized.length}/${active.length}</div>
-      <div class="kpi-sub">${fmt(amortPct,1)}% del totale attivi</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Prossimo traguardo</div>
-      <div class="kpi-value kpi-value-text">${nextMilestone ? escapeHtml(nextMilestone.product) : '—'}</div>
-      <div class="kpi-sub">${nextMilestone ? nextMilestone.date + ' · tra ' + nextMilestone.daysLeft + ' g' : 'Tutti ammortizzati!'}</div>
-    </div>
-  `;
-}
-
-function renderCharts() {
-  const active = items.filter(i => !i.retired);
-  if (!active.length) {
-    document.getElementById('chartsGrid').innerHTML = '';
+function renderSummary() {
+  const box = field('summary');
+  if (!items.length) {
+    box.innerHTML = `<div class="hero-empty"><h2>Quanto ti costa, al giorno, ciò che hai comprato?</h2>
+      <p>Più a lungo usi un prodotto, più la sua spesa si diluisce. Quando scende a ${fmt(GOAL)}\u00A0€ al giorno, l'hai ammortizzato.</p></div>`;
     return;
   }
-
-  // Ranking chart
-  const ranked = [...active].sort((a,b) => getCPD(a) - getCPD(b));
-  const maxCPD = Math.max(...ranked.map(i => getCPD(i)), 0.01);
-
-  let rankHTML = '<div class="chart-card"><h3>Ranking costo/giorno (attivi)</h3>';
-  ranked.forEach(item => {
-    const cpd = getCPD(item);
-    const pct = Math.max(3, (cpd / maxCPD) * 100);
-    const color = getCPDColor(cpd);
-    rankHTML += `<div class="chart-bar-row">
-      <span class="bar-label">${escapeHtml(item.product)}</span>
-      <span class="bar-track"><span class="bar-fill" data-css="width:${pct}%;background:${color}">${pct >= 15 ? fmt(cpd,2) : ''}</span></span>
-      <span class="bar-value">${fmt(cpd,2)} €/g</span>
-    </div>`;
-  });
-  rankHTML += '</div>';
-
-  // Category chart
-  const catTotals = {};
-  active.forEach(i => { catTotals[i.category] = (catTotals[i.category]||0) + i.price; });
-  const totalPrice = active.reduce((s,i) => s + i.price, 0);
-  const catEntries = Object.entries(catTotals).sort((a,b) => b[1] - a[1]);
-
-  let catHTML = '<div class="chart-card"><h3>Spesa per categoria (attivi)</h3>';
-  catEntries.forEach(([cat, total]) => {
-    const pct = (total / totalPrice) * 100;
-    const color = CAT_COLORS[cat] || CAT_COLORS.Altro;
-    catHTML += `<div class="chart-bar-row">
-      <span class="bar-label">${escapeHtml(cat)}</span>
-      <span class="bar-track"><span class="bar-fill" data-css="width:${pct}%;background:${color}">${pct >= 15 ? fmt(pct,1) + '%' : ''}</span></span>
-      <span class="bar-value">${fmtEur(total)}</span>
-    </div>`;
-  });
-  catHTML += '</div>';
-
-  document.getElementById('chartsGrid').innerHTML = rankHTML + catHTML;
+  const active = items.filter(i => !i.retired);
+  const total = active.reduce((s,i) => s + i.price, 0);
+  const totalDays = active.reduce((s,i) => s + getDays(i), 0);
+  const avg = totalDays ? total / totalDays : 0;
+  const amortized = active.filter(i => getCPD(i) <= GOAL).length;
+  const msTime = i => Date.parse(getMilestoneDate(i, GOAL)) || Infinity;
+  const next = active.filter(i => getCPD(i) > GOAL).sort((a,b) => msTime(a) - msTime(b))[0];
+  const nextDate = next && getMilestoneDate(next, GOAL);
+  box.innerHTML = `<dl class="summary num">
+    <div class="lead" data-level="${getLevel(avg)}"><dt>In media ogni prodotto ti costa</dt><dd id="sumAvg"></dd><dd class="sub">al giorno</dd></div>
+    <div><dt>Spesa in uso</dt><dd id="sumTotal"></dd><dd class="sub">${plural(active.length, 'prodotto', 'prodotti')}</dd></div>
+    <div><dt>Ammortizzati</dt><dd>${amortized} su ${active.length}</dd><dd class="sub">a ${fmt(GOAL)}\u00A0€ o meno</dd></div>
+    <div><dt>Prossimo traguardo</dt><dd>${next ? escapeHtml(next.product) : '—'}</dd><dd class="sub">${next ? (nextDate ? 'tra ' + fmtDuration(daysUntil(nextDate)) : 'molto lontano') : active.length ? 'Tutti ammortizzati' : ''}</dd></div>
+  </dl>`;
+  rollNumber(field('sumAvg'), 'avg', avg, fmtEur);
+  rollNumber(field('sumTotal'), 'total', total, n => '€\u00A0' + fmt(n, 0));
 }
 
-function renderFilters() {
-  const cats = [...new Set(items.map(i => i.category))].sort();
+// The dilution scale: cost per day on a logarithmic axis, so every halving is the
+// same step to the right and one expensive newcomer does not flatten the others.
+// Bubble area follows the price
+function renderScale() {
+  const box = field('scale');
+  const active = items.filter(i => !i.retired);
+  box.hidden = !active.length;
+  if (!active.length) { box.innerHTML = ''; return; }
+  const W = box.clientWidth;
+  if (!W) return;
+  const cpds = active.map(getCPD);
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const hi = clamp(Math.max(...cpds), 2, 6), lo = clamp(Math.min(...cpds), 0.05, 0.12);
+  const crowd = active.length > 30 ? 0.75 : 1;
+  const rMax = (W < 600 ? 23 : 32) * crowd, rMin = (W < 600 ? 13 : 16) * crowd;
+  const X = v => rMax + (W - 2 * rMax) * Math.log(hi / clamp(v, lo, hi)) / Math.log(hi / lo);
+  const maxPrice = Math.max(...active.map(i => i.price));
+  const placed = [];
+  const bubbles = active.map((item, n) => ({ item, cpd: cpds[n], x: X(cpds[n]), r: Math.max(rMin, rMax * Math.sqrt(item.price / maxPrice)) }))
+    .sort((a, b) => b.r - a.r);
+  for (const b of bubbles) {
+    b.y = 0;
+    for (let k = 1; k < 400 && placed.some(p => Math.hypot(p.x - b.x, p.y - b.y) < p.r + b.r + 3); k++) b.y = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 4;
+    placed.push(b);
+  }
+  const top = Math.max(60, ...placed.map(b => b.r - b.y)), bottom = Math.max(56, ...placed.map(b => b.r + b.y));
+  const H = top + bottom + 28 + 8 + 30; // labels above, captions below
+  const cy = 28 + top;
+  const goalX = X(GOAL);
+  // Bubbles are a visual shortcut to the list below, which is the keyboard path
+  box.innerHTML = `<div class="scale-pool" data-css="left:${goalX}px"></div>
+    ${THRESHOLDS.map((t, n) => `<div class="scale-tick${t === GOAL ? ' goal' : ''}" data-css="left:${X(t)}px">${t !== GOAL && X(THRESHOLDS[n + 1]) - X(t) < 52 ? '' : `<span>${fmt(t)}\u00A0€</span>`}</div>`).join('')}
+    ${bubbles.map(b => `<button type="button" tabindex="-1" class="bubble${filterCategory !== 'all' && b.item.category !== filterCategory ? ' dim' : ''}" data-level="${getLevel(b.cpd)}" data-action="showProduct" data-id="${escapeHtml(b.item.id)}"
+      aria-label="${escapeHtml(b.item.product)}, ${fmtEur(b.cpd)} al giorno" data-css="left:${b.x}px;top:${cy + b.y}px;width:${2 * b.r}px;height:${2 * b.r}px;animation-delay:${Math.round(b.x / W * 350)}ms">${icon(b.item.category)}</button>`).join('')}
+    <div class="scale-ends"><span>Spesa concentrata</span><span>Ben diluita</span></div>
+    <div class="scale-tip" id="scaleTip" aria-hidden="true"></div>`;
+  box.style.height = H + 'px';
+  applyDataStyles(box);
+}
+function handleScaleHover(e) {
+  const tip = field('scaleTip');
+  if (!tip) return;
+  const b = e.pointerType === 'mouse' && e.target.closest('.bubble');
+  const item = b && items.find(i => i.id === b.dataset.id);
+  tip.classList.toggle('show', !!item);
+  if (!item) return;
+  const name = document.createElement('b');
+  name.textContent = item.product;
+  tip.replaceChildren(name, fmtEur(getCPD(item)) + ' al giorno, pagato ' + fmtEur(item.price));
+  const W = field('scale').clientWidth, x = b.offsetLeft, half = tip.offsetWidth / 2;
+  tip.style.left = Math.min(W - 2 * half, Math.max(0, x - half)) + 'px';
+  tip.style.top = (b.offsetTop - b.offsetHeight / 2 - tip.offsetHeight - 12) + 'px';
+}
+
+function renderToolbar() {
+  const retired = items.filter(i => i.retired).length;
+  if (view === 'retired' && !retired) view = 'active';
+  field('toolbar').hidden = !items.length;
+  field('viewTabs').innerHTML = [['active', 'In uso', items.length - retired], ['retired', 'Ritirati', retired]].map(([v, label, n]) =>
+    `<button type="button" data-action="setView" data-arg="${v}" aria-pressed="${view === v}"${n || v === 'active' ? '' : ' disabled'}>${label} <small>${n}</small></button>`).join('');
+  // Searching a handful of rows is noise
+  field('searchBox').hidden = items.length < 8 && !searchText;
+  field('sortSelect').value = sortBy;
+}
+
+// Spending by category; each row is also the filter
+function renderCategories() {
+  const box = field('categories');
+  const shown = items.filter(inView);
+  const totals = {};
+  shown.forEach(i => { totals[i.category] = (totals[i.category] || 0) + i.price; });
   // A saved filter whose category no longer exists would hide every row
-  // behind a select that shows "Tutte"
-  if (filterCategory !== 'all' && !cats.includes(filterCategory)) {
+  if (filterCategory !== 'all' && !(filterCategory in totals)) {
     filterCategory = 'all';
     localStorage.setItem('filterCategory', 'all');
   }
-  document.getElementById('filtersBar').innerHTML = `
-    <div class="filter-group">
-      <label>Categoria</label>
-      <select aria-label="Filtra per categoria" data-change="filterCategory">
-        <option value="all"${filterCategory==='all'?' selected':''}>Tutte</option>
-        ${cats.map(c => `<option value="${escapeHtml(c)}"${filterCategory===c?' selected':''}>${escapeHtml(c)}</option>`).join('')}
-      </select>
-    </div>
-    <div class="spacer"></div>
-    <div class="filter-group">
-      <label>Ordina per</label>
-      <select aria-label="Ordina per" data-change="sortBy">
-        <option value="cpd_asc"${sortBy==='cpd_asc'?' selected':''}>€/giorno ↑</option>
-        <option value="price_desc"${sortBy==='price_desc'?' selected':''}>Prezzo ↓</option>
-        <option value="days_desc"${sortBy==='days_desc'?' selected':''}>Durata ↓</option>
-        <option value="progress_desc"${sortBy==='progress_desc'?' selected':''}>Progresso ↓</option>
-      </select>
-    </div>
-  `;
+  const total = shown.reduce((s,i) => s + i.price, 0);
+  const row = (cat, label, sum) => `<button type="button" class="cat" data-action="filterCategory" data-arg="${cat}" aria-pressed="${filterCategory === cat}">
+    ${icon(cat === 'all' ? 'drop' : cat)}<span>${label}</span><span class="amount num">€\u00A0${fmt(sum, 0)}</span>
+    <span class="share"><i data-css="width:${total ? sum / total * 100 : 0}%"></i></span></button>`;
+  const cats = Object.entries(totals).sort((a,b) => b[1] - a[1]);
+  const scroll = box.scrollLeft;
+  box.innerHTML = cats.length ? row('all', 'Tutte', total) + cats.map(([c, sum]) => row(c, c, sum)).join('') : '';
+  box.scrollLeft = scroll;
 }
 
-function renderTable() {
+// Cost per day over the life of a product: price / days, on a logarithmic height
+function curveSvg(item) {
+  const W = 600, H = 150, days = getDays(item), goalDays = item.price / GOAL;
+  const span = Math.max(days, goalDays) * 1.06;
+  if (!isFinite(span) || span < 4) return '';
+  const start = Math.max(1, span / 150);
+  const hi = Math.max(item.price / start, 1.2), lo = Math.min(item.price / span, GOAL) * 0.8;
+  const x = d => (d - start) / (span - start) * W;
+  const y = v => 8 + (H - 16) * Math.log(hi / v) / Math.log(hi / lo);
+  const path = (from, to) => {
+    const pts = [];
+    for (let k = 0; k <= 48; k++) { const d = from + (to - from) * Math.pow(k / 48, 2); pts.push(x(d).toFixed(1) + ' ' + y(item.price / d).toFixed(1)); }
+    return 'M' + pts.join('L');
+  };
+  const nowD = Math.max(start, days), line = path(start, nowD), px = x(nowD), py = y(item.price / nowD), gy = y(GOAL);
+  return `<div class="curve" data-level="${getLevel(getCPD(item))}">
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Il costo al giorno scende col tempo: ora ${fmtEur(getCPD(item))}">
+      <path class="curve-goal" d="M0 ${gy.toFixed(1)}H${W}"/>
+      <path class="curve-area" d="${line}L${px.toFixed(1)} ${H}L0 ${H}Z"/>
+      ${item.retired || days >= span / 1.01 ? '' : `<path class="curve-next" d="${path(nowD, span)}"/>`}
+      <path class="curve-line" pathLength="1" d="${line}"/>
+    </svg>
+    <i class="curve-dot" data-css="left:${px / W * 100}%;top:${py / H * 100}%"></i>
+    <span class="curve-label" data-css="top:${gy / H * 100}%">${fmt(GOAL)}\u00A0€</span>
+  </div>`;
+}
+
+function detailHtml(item) {
+  const days = getDays(item);
+  const steps = THRESHOLDS.map(t => {
+    const done = getThresholdReached(item, t), date = getMilestoneDate(item, t);
+    const when = done ? 'raggiunto ' + fmtDay(date, 'il ') : item.retired ? 'non raggiunto' : date ? fmtDay(date) + ', tra ' + fmtDuration(daysUntil(date)) : 'molto lontano';
+    return `<li class="${done ? 'done' : ''}"><b>${done ? icon('check') : ''}${fmt(t)}\u00A0€</b><span>${when}</span></li>`;
+  }).join('');
+  const id = escapeHtml(item.id);
+  return `<div class="product-inner">
+    ${curveSvg(item)}
+    <ul class="steps num" aria-label="Traguardi di costo al giorno">${steps}</ul>
+    <p class="p-facts">Comprato ${fmtDay(item.date, 'il ')}${item.retired ? ', ritirato ' + fmtDay(item.retiredDate, 'il ') : ''}: ${plural(days, 'giorno', 'giorni')} di utilizzo.</p>
+    ${item.notes ? `<p class="p-notes">${escapeHtml(item.notes)}</p>` : ''}
+    <div class="p-actions">
+      <button type="button" class="btn btn-secondary" data-action="edit" data-id="${id}">${icon('edit')} Modifica</button>
+      <button type="button" class="btn btn-secondary" data-action="retire" data-id="${id}">${item.retired ? icon('restore') + ' Riattiva' : icon('archive') + ' Ritira'}</button>
+      <button type="button" class="btn btn-danger" data-action="delete" data-id="${id}">${icon('trash')} Elimina</button>
+    </div>
+  </div>`;
+}
+
+function renderList() {
+  const box = field('productList');
   const list = getFilteredItems();
   if (!list.length) {
-    const hasActive = items.some(i => !i.retired);
-    document.getElementById('tableWrap').innerHTML = hasActive
-      ? '<div class="empty">Nessun prodotto corrisponde al filtro.</div>'
-      : '<div class="empty"><p>Ancora nessun prodotto.</p><button type="button" class="btn btn-primary" data-action="openModal">+ Aggiungi il primo prodotto</button></div>';
+    box.innerHTML = !items.length
+      ? `<div class="empty">${icon('drop')}<p>Aggiungi qualcosa che usi ogni giorno e guarda la spesa diluirsi.</p><button type="button" class="btn btn-primary" data-action="openModal">${icon('plus')} Aggiungi il primo prodotto</button></div>`
+      : searchText || filterCategory !== 'all'
+        ? '<div class="empty"><p>Nessun prodotto corrisponde alla ricerca.</p><button type="button" class="btn btn-secondary" data-action="clearFilters">Mostra tutti</button></div>'
+        : `<div class="empty"><p>Nessun prodotto in uso.</p><button type="button" class="btn btn-primary" data-action="openModal">${icon('plus')} Aggiungi un prodotto</button></div>`;
     return;
   }
-  let html = `<table>
-    <thead><tr>
-      <th>Prodotto</th><th>Categoria</th><th>Acquisto</th><th>Prezzo</th>
-      <th>Giorni</th><th>€/giorno</th><th>Soglie</th><th>Progresso → 0,25€/g</th><th>Azioni</th>
-    </tr></thead><tbody>`;
-
-  list.forEach(item => {
-    const cpd = getCPD(item);
-    const days = getDays(item);
-    const progress = getProgressPct(item);
-    const catColor = CAT_COLORS[item.category] || CAT_COLORS.Altro;
-    const thresholds = THRESHOLDS.map(t => {
-      const ok = getThresholdReached(item, t);
-      return `<span class="threshold-badge ${ok?'threshold-ok':'threshold-no'}" title="${fmt(t,2)}€/g">${ok?'✓':'✗'}${fmt(t,2)}</span>`;
-    }).join(' ');
-
-    const progressColor = getCPDColor(cpd);
-    const tooltip = getMilestonesTooltip(item);
-
-    html += `<tr>
-      <td class="product-name">${escapeHtml(item.product)}</td>
-      <td><span class="badge-cat" data-css="background:${catColor}22;color:color-mix(in srgb,${catColor} 65%,var(--text))">${escapeHtml(item.category)}</span></td>
-      <td class="mono">${fmtDate(item.date)}</td>
-      <td class="mono">${fmtEur(item.price)}</td>
-      <td class="mono">${days.toLocaleString('it-IT')}</td>
-      <td class="mono" data-css="color:${getCPDColor(cpd)}">${fmt(cpd,2)}</td>
-      <td>${thresholds}</td>
-      <td>
-        <span class="progress-wrap" tabindex="0" role="img" aria-label="Traguardi: ${escapeHtml(tooltip.replace(/\n/g, '; '))}">
-          <span class="progress-track"><span class="progress-fill" data-css="width:${progress}%;background:${progressColor}"></span></span>
-          <span class="progress-text">${fmt(progress,1)}%</span>
-          <span class="progress-tooltip">${escapeHtml(tooltip)}</span>
-        </span>
-      </td>
-      <td><div class="row-actions">
-        <button type="button" title="Modifica" aria-label="Modifica ${escapeHtml(item.product)}" data-action="edit" data-id="${escapeHtml(item.id)}">✏️</button>
-        <button type="button" title="Ritira" aria-label="Ritira ${escapeHtml(item.product)}" data-action="retire" data-id="${escapeHtml(item.id)}">⏸</button>
-        <button type="button" title="Elimina" aria-label="Elimina ${escapeHtml(item.product)}" data-action="delete" data-id="${escapeHtml(item.id)}">🗑️</button>
-      </div></td>
-    </tr>`;
-  });
-
-  html += '</tbody></table>';
-  document.getElementById('tableWrap').innerHTML = html;
+  box.innerHTML = list.map(item => {
+    const cpd = getCPD(item), progress = getProgressPct(item), open = item.id === openId, id = escapeHtml(item.id);
+    return `<article class="product${open ? ' open' : ''}" data-id="${id}" data-level="${getLevel(cpd)}">
+      <button type="button" class="product-head num" data-action="toggleProduct" data-id="${id}" aria-expanded="${open}">
+        <span class="tile">${icon(item.category)}</span>
+        <span><span class="p-name">${escapeHtml(item.product) || 'Senza nome'}</span><span class="p-meta">${fmtEur(item.price)}, ${item.retired ? 'usato' : 'da'} ${fmtDuration(getDays(item))}</span></span>
+        <span class="p-progress"><span class="bar"><i data-css="width:${progress}%"></i></span><span class="p-pct">${progress >= 100 ? 'Ammortizzato' : fmt(Math.floor(progress), 0) + '%'}</span></span>
+        <span class="p-cost"><b>${fmtEur(cpd)}</b><small>al giorno</small></span>
+        ${icon('chevron')}
+      </button>
+      <div class="product-body"><div>${open ? detailHtml(item) : ''}</div></div>
+    </article>`;
+  }).join('');
 }
 
-function renderRetiredSection() {
+function renderRetiredSummary() {
+  const box = field('retiredSummary');
   const retired = items.filter(i => i.retired);
-  const section = document.getElementById('retiredSection');
-  if (!retired.length) {
-    section.hidden = true;
-    return;
-  }
-  section.hidden = false;
-  const totalSpent = retired.reduce((s,i) => s + i.price, 0);
-  const avgDays = retired.reduce((s,i) => s + getDays(i), 0) / retired.length;
-  const avgYears = avgDays / 365.25;
-  const retiredDays = retired.reduce((s,i) => s + getDays(i), 0);
-  const avgCPD = retiredDays ? totalSpent / retiredDays : 0;
-  const best = [...retired].sort((a,b) => getCPD(a) - getCPD(b))[0];
+  box.hidden = view !== 'retired' || !retired.length;
+  if (box.hidden) return;
+  const spent = retired.reduce((s,i) => s + i.price, 0);
+  const days = retired.reduce((s,i) => s + getDays(i), 0);
+  const best = retired.reduce((a,b) => getCPD(b) < getCPD(a) ? b : a);
+  box.innerHTML = `<dl class="num">
+    <div><dt>Spesa totale</dt><dd>${fmtEur(spent)}</dd></div>
+    <div><dt>Durata media</dt><dd>${fmtDuration(Math.round(days / retired.length))}</dd></div>
+    <div><dt>Costo medio al giorno</dt><dd>${fmtEur(spent / days)}</dd></div>
+    <div><dt>Il più ammortizzato</dt><dd>${escapeHtml(best.product)}</dd></div>
+  </dl>`;
+}
 
-  let html = `<h3>📦 Prodotti ritirati (${retired.length})</h3>
-    <div class="retired-stats">
-      <div class="retired-stat"><div class="rs-val">${fmtEur(totalSpent)}</div><div class="rs-label">Spesa totale</div></div>
-      <div class="retired-stat"><div class="rs-val">${fmt(avgDays,0)} g</div><div class="rs-label">Durata media (${fmt(avgYears,1)} anni)</div></div>
-      <div class="retired-stat"><div class="rs-val">${fmt(avgCPD,2)} €/g</div><div class="rs-label">Costo medio/giorno</div></div>
-      <div class="retired-stat"><div class="rs-val">${best ? escapeHtml(best.product) : '—'}</div><div class="rs-label">Miglior ammortamento${best ? ' (' + fmt(getCPD(best),2) + ' €/g)' : ''}</div></div>
-    </div>
-    <div class="retired-list">`;
-
-  retired.sort((a,b) => getCPD(a) - getCPD(b)).forEach(item => {
-    const cpd = getCPD(item);
-    const days = getDays(item);
-    html += `<div class="retired-item">
-      <span class="ri-name">${escapeHtml(item.product)}</span>
-      <span class="ri-period">${fmtDate(item.date)} → ${fmtDate(item.retiredDate)}</span>
-      <span class="ri-cost mono" data-css="color:${getCPDColor(cpd)}">${fmt(cpd,2)} €/g</span>
-      <span class="ri-days">${days} giorni</span>
-      <span class="row-actions">
-        <button type="button" title="Modifica" aria-label="Modifica ${escapeHtml(item.product)}" data-action="edit" data-id="${escapeHtml(item.id)}">✏️</button>
-        <button type="button" title="Riattiva" aria-label="Riattiva ${escapeHtml(item.product)}" data-action="retire" data-id="${escapeHtml(item.id)}">▶️</button>
-        <button type="button" title="Elimina" aria-label="Elimina ${escapeHtml(item.product)}" data-action="delete" data-id="${escapeHtml(item.id)}">🗑️</button>
-      </span>
-    </div>`;
+// Details are built only when a row opens: a long list stays light
+function toggleProduct(id) {
+  const opening = openId !== id;
+  openId = opening ? id : null;
+  document.querySelectorAll('#productList .product').forEach(el => {
+    const on = el.dataset.id === openId;
+    if (on) {
+      const item = items.find(i => i.id === id);
+      const body = el.querySelector('.product-body > div');
+      body.innerHTML = item ? detailHtml(item) : '';
+      applyDataStyles(body);
+      void body.offsetHeight; // lay out the closed state first, so it can animate open
+    }
+    el.classList.toggle('open', on);
+    el.querySelector('.product-head').setAttribute('aria-expanded', on);
   });
+}
+// Bring a product into view, whatever tab, filter or search is active
+function showProduct(id) {
+  const item = items.find(i => i.id === id);
+  if (!item) return;
+  view = item.retired ? 'retired' : 'active';
+  if (!getFilteredItems().includes(item)) resetFilters();
+  openId = id;
+  render();
+  const el = [...document.querySelectorAll('#productList .product')].find(e => e.dataset.id === id);
+  if (!el) return;
+  el.scrollIntoView({ block: 'center', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+  el.classList.add('pulse');
+}
+function setFilterCategory(cat) { filterCategory = cat; localStorage.setItem('filterCategory', cat); }
+function resetFilters() {
+  setFilterCategory('all');
+  searchText = field('searchInput').value = '';
+}
 
-  html += '</div>';
-  section.innerHTML = html;
+// A product known as "not there yet" that now is: worth a small celebration.
+// The list of the ones being waited for lives only on this device
+function checkGoals() {
+  const waiting = items.filter(i => !i.retired && getCPD(i) > GOAL).map(i => i.id);
+  let before = [];
+  try { before = JSON.parse(localStorage.getItem('goal_watch')) || []; } catch(_) {}
+  if (!Array.isArray(before)) before = [];
+  const next = JSON.stringify(waiting);
+  if (next === JSON.stringify(before)) return;
+  try { localStorage.setItem('goal_watch', next); } catch(_) { return; } // not stored: it would celebrate forever
+  const reached = items.filter(i => !i.retired && getCPD(i) <= GOAL && before.includes(i.id));
+  if (!reached.length) return;
+  splash();
+  notify(reached.length === 1 ? 'Traguardo! "' + reached[0].product + '" è ammortizzato: costa ' + fmt(GOAL) + ' € al giorno o meno' : 'Traguardo! ' + reached.length + ' prodotti sono ora ammortizzati',
+    'success', 9000, { label: 'Vedi', run: () => showProduct(reached[0].id) });
 }
 
 // The CSP forbids inline style attributes, so rendered markup carries data-css
@@ -1152,13 +1335,31 @@ function applyDataStyles(root) {
   });
 }
 
+// Typing in the search box only touches the list
+function renderSearch() {
+  const before = rowPositions();
+  renderList();
+  applyDataStyles(field('productList'));
+  animateRows(before);
+}
+
 function render() {
+  document.body.classList.toggle('no-items', !items.length);
+  // Rebuilding the markup must not drop the keyboard focus
+  const a = document.activeElement;
+  const focused = a && a.closest('main') && a.dataset.action ? { ...a.dataset } : null;
+  const before = rowPositions();
   // Each section renders independently: one bad record must not blank the whole app
   let failed = false;
-  for (const fn of [renderKPIs, renderCharts, renderFilters, renderTable, renderRetiredSection]) {
+  for (const fn of [renderToolbar, renderSummary, renderCategories, renderScale, renderRetiredSummary, renderList, checkGoals]) {
     try { fn(); } catch(e) { failed = true; console.error(e); }
   }
   applyDataStyles(document);
+  if (focused) {
+    const el = [...document.querySelectorAll('main [data-action]')].find(e => e.dataset.action === focused.action && e.dataset.id === focused.id && e.dataset.arg === focused.arg);
+    if (el) el.focus({ preventScroll: true });
+  }
+  animateRows(before);
   if (failed) notify('Errore di visualizzazione: alcuni dati potrebbero non essere mostrati.', 'error');
 }
 
@@ -1173,6 +1374,7 @@ function handleLogoTap() {
   logo.classList.remove('spin');
   void logo.offsetWidth; // restart the animation
   logo.classList.add('spin');
+  splash();
   const total = items.reduce((s,i) => s + i.price, 0);
   const coffees = Math.floor(total / 1.2);
   const best = [...items].sort((a,b) => getCPD(a) - getCPD(b))[0];
@@ -1184,6 +1386,8 @@ function handleLogoTap() {
 const CLICK_ACTIONS = {
   setTheme: el => setTheme(el.dataset.arg),
   toggleSettings: () => toggleSettings(),
+  openSync: () => toggleSettings(),
+  closeSettings: () => closeSettings(),
   openModal: () => openModal(),
   configureSync: () => configureSync(),
   doSync: () => doSync(),
@@ -1197,15 +1401,19 @@ const CLICK_ACTIONS = {
   importJSON: () => importJSON(),
   exportCSV: () => exportCSV(),
   closeModal: () => closeModal(),
-  saveProduct: () => saveProduct(),
   closeConfirm: el => closeConfirm(el.dataset.arg === 'true'),
+  setView: el => { view = el.dataset.arg; openId = null; render(); },
+  filterCategory: el => { setFilterCategory(el.dataset.arg); render(); },
+  clearFilters: () => { resetFilters(); render(); },
+  toggleProduct: el => toggleProduct(el.dataset.id),
+  showProduct: el => showProduct(el.dataset.id),
   edit: el => openModal(el.dataset.id),
   retire: el => retireProduct(el.dataset.id),
   delete: el => deleteProduct(el.dataset.id),
 };
 const CHANGE_ACTIONS = {
-  filterCategory: el => { filterCategory = el.value; localStorage.setItem('filterCategory', el.value); render(); },
   sortBy: el => { sortBy = el.value; localStorage.setItem('sortBy', el.value); render(); },
+  status: () => updateForm(),
 };
 // Own-property lookup only: an attribute value like "constructor" must not hit
 // Object.prototype, and a misspelled action is reported instead of ignored
@@ -1224,24 +1432,16 @@ function handleChangeAction(e) {
   const fn = name !== undefined && lookupAction(CHANGE_ACTIONS, 'data-change', name);
   if (fn) fn(e.target, e);
 }
-// Touch devices have no hover: a tap shows the milestone tooltip for 2s
-function handleProgressTouch(e) {
-  const wrap = e.target.closest('.progress-wrap');
-  if (!wrap) return;
-  if (e.type === 'touchstart') wrap.classList.toggle('touched');
-  else setTimeout(() => wrap.classList.remove('touched'), 2000);
-}
 
 // ---- UPDATE NOTIFICATION ----
 function showUpdateToast(reg) {
   if (document.getElementById('updateToast')) return;
   const toast = document.createElement('div');
   toast.id = 'updateToast';
-  toast.className = 'update-toast';
+  toast.className = 'toast update-toast';
   const msg = document.createElement('span');
   msg.textContent = 'Nuova versione disponibile';
   const btn = document.createElement('button');
-  btn.className = 'btn btn-primary btn-sm';
   btn.textContent = 'Aggiorna';
   btn.addEventListener('click', () => {
     if (reg.waiting) reg.waiting.postMessage('SKIP_WAITING');
@@ -1255,9 +1455,14 @@ function showUpdateToast(reg) {
 async function init() {
   document.addEventListener('click', handleClickAction);
   document.addEventListener('change', handleChangeAction);
-  document.addEventListener('touchstart', handleProgressTouch, { passive: true });
-  document.addEventListener('touchend', handleProgressTouch, { passive: true });
-  document.getElementById('modalOverlay').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
+  for (const [id, close] of [['modalOverlay', closeModal], ['settingsOverlay', closeSettings]]) {
+    field(id).addEventListener('click', e => { if (e.target === e.currentTarget) close(); });
+  }
+  field('productForm').addEventListener('submit', e => { e.preventDefault(); saveProduct(); });
+  field('productForm').addEventListener('input', updateForm);
+  field('searchInput').addEventListener('input', e => { searchText = e.target.value; renderSearch(); });
+  field('scale').addEventListener('pointerover', handleScaleHover);
+  field('scale').addEventListener('pointerleave', handleScaleHover);
   document.getElementById('fileInput').addEventListener('change', handleImport);
   document.addEventListener('keydown', handleGlobalKeydown);
   document.querySelector('header h1 .logo').addEventListener('click', handleLogoTap);
@@ -1273,7 +1478,17 @@ async function init() {
   }
   updateSyncUI();
   updateBackupUI();
+  // Entrance animations play once, not at every re-render
+  document.body.classList.add('intro');
+  setTimeout(() => document.body.classList.remove('intro'), 1600);
   render();
+  let scaleWidth = field('scale').clientWidth;
+  new ResizeObserver(() => {
+    const w = field('scale').clientWidth;
+    if (w && w !== scaleWidth) { scaleWidth = w; renderScale(); }
+  }).observe(field('scale'));
+  // The wave costs nothing when it cannot be seen
+  new IntersectionObserver(([e]) => field('wave').classList.toggle('paused', !e.isIntersecting)).observe(field('wave'));
 
   // Reconcile with remote if sync configured (takes the newer side). Not awaited:
   // a slow or captive network must not delay the listeners and the service worker

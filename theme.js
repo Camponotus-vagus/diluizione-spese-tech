@@ -9,5 +9,5 @@
   const light = mode === 'light' || (mode === 'auto' && window.matchMedia('(prefers-color-scheme: light)').matches);
   document.documentElement.setAttribute('data-theme', light ? 'light' : 'dark');
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = light ? '#f8fafc' : '#0c0f1a';
+  if (meta) meta.content = light ? '#0b3b3e' : '#08272a';
 })();

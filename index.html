@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#0c0f1a">
+<meta name="theme-color" content="#0b3b3e">
 <script src="theme.js"></script>
 <title>Diluizione Spese Tech</title>
 <link rel="manifest" href="manifest.json">
@@ -14,163 +14,223 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<svg hidden>
+  <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3s6.5 6.8 6.5 11.3a6.5 6.5 0 0 1-13 0C5.5 9.8 12 3 12 3z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.75"/><circle cx="8" cy="17" r="2.75"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19z M13.5 7l3.5 3.5"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><path d="M4 5h16v4H4zM5.5 9v10h13V9M10 13h4"/></symbol>
+  <symbol id="i-restore" viewBox="0 0 24 24"><path d="M4 5v5h5M4.6 10a8 8 0 1 1-.4 4.5"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.5V4.5M7.5 9L12 4.5 16.5 9M5 20h14"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 10h16M4 14.5h16M10 10v9"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 5v5h-5M4 19v-5h5M19.5 10A8 8 0 0 0 5.5 7.5M4.5 14a8 8 0 0 0 14 2.5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></symbol>
+  <symbol id="i-unlock" viewBox="0 0 24 24"><path d="M6 11h12v9H6zM8.5 11V7.5a3.5 3.5 0 0 1 6.8-1"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/></symbol>
+  <symbol id="i-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></symbol>
+  <symbol id="i-Audio" viewBox="0 0 24 24"><path d="M4.5 15v-3a7.5 7.5 0 0 1 15 0v3M4.5 14h3v6h-1.5a1.5 1.5 0 0 1-1.5-1.5zM19.5 14h-3v6H18a1.5 1.5 0 0 0 1.5-1.5z"/></symbol>
+  <symbol id="i-Laptop" viewBox="0 0 24 24"><path d="M5.5 5.5h13V15h-13zM3 18.5h18"/></symbol>
+  <symbol id="i-Wearable" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.5"/><path d="M9 7l.7-4h4.6L15 7M9 17l.7 4h4.6L15 17M12 10v2.2l1.5 1"/></symbol>
+  <symbol id="i-Tablet" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M11 18h2"/></symbol>
+  <symbol id="i-Desktop" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M12 16v4M8 20h8"/></symbol>
+  <symbol id="i-Smartphone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/></symbol>
+  <symbol id="i-Drone" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8.2 8.2l7.6 7.6M15.8 8.2l-7.6 7.6"/></symbol>
+  <symbol id="i-Fotografia" viewBox="0 0 24 24"><path d="M3.5 7.5H8L9.5 5h5L16 7.5h4.5V19h-17z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+  <symbol id="i-Gaming" viewBox="0 0 24 24"><path d="M7.5 7.5h9a4.5 4.5 0 0 1 4.4 5.4l-.7 3.4a2.3 2.3 0 0 1-4 1L14.5 15h-5l-1.7 2.3a2.3 2.3 0 0 1-4-1l-.7-3.4a4.5 4.5 0 0 1 4.4-5.4zM8.5 9.8v3M7 11.3h3M15.5 11.3h.1"/></symbol>
+  <symbol id="i-Altro" viewBox="0 0 24 24"><path d="M12 3.5l7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7zM4.5 7.7L12 12l7.5-4.3M12 12v8.5"/></symbol>
+</svg>
 
-<div class="container">
-  <header>
-    <h1><span class="logo">💻</span> Diluizione Spese Tech</h1>
+<div class="hero">
+  <header class="wrap">
+    <h1><span class="logo"><svg class="icon" aria-hidden="true"><use href="#i-drop"/></svg></span> Diluizione <span class="h1-rest">Spese Tech</span></h1>
     <div class="header-actions">
-      <span id="syncBadge" class="sync-badge" hidden></span>
-      <div class="theme-toggle" id="themeToggle" role="group" aria-label="Tema">
-        <button type="button" data-action="setTheme" data-arg="light" title="Chiaro" aria-label="Tema chiaro">&#9728;</button>
-        <button type="button" data-action="setTheme" data-arg="auto" title="Auto" aria-label="Tema automatico">&#9684;</button>
-        <button type="button" data-action="setTheme" data-arg="dark" title="Scuro" aria-label="Tema scuro">&#9790;</button>
-      </div>
-      <button type="button" class="btn-icon" data-action="toggleSettings" title="Impostazioni sync" aria-label="Impostazioni sync">&#9881;</button>
-      <button class="btn btn-primary" data-action="openModal">+ Aggiungi</button>
+      <button type="button" id="syncBadge" class="sync-badge" data-action="openSync" hidden></button>
+      <button type="button" class="btn-icon" data-action="toggleSettings" title="Impostazioni" aria-label="Impostazioni"><svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg></button>
+      <button type="button" class="btn btn-primary btn-add" data-action="openModal"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg> Aggiungi</button>
     </div>
   </header>
-
-  <!-- Settings Panel -->
-  <div id="settingsPanel" class="settings-panel" hidden>
-    <h3>&#9881; Configurazione Sync</h3>
-    <div id="syncConfigForm">
-      <div class="settings-info">
-        Inserisci un <strong>GitHub Personal Access Token</strong> per sincronizzare i dati tramite un <strong>Gist segreto</strong>. Usa un <strong>token fine-grained</strong> con il solo permesso <em>Gists: Read and write</em> e una <strong>scadenza</strong>, e revocalo da GitHub se non lo usi più. Il token viene salvato solo nel localStorage di questo browser.<br><br>
-        Un Gist segreto non compare nelle ricerche, ma <strong>chiunque abbia il suo link può leggerlo</strong>. Con una <strong>passphrase</strong> i dati vengono cifrati prima di lasciare il browser: sul Gist resta solo testo illeggibile. Usa la stessa passphrase su tutti i dispositivi e conservala: senza non si possono recuperare i dati del Gist.
-      </div>
-      <div class="settings-row">
-        <label for="inputToken">Token PAT</label>
-        <input type="password" id="inputToken" placeholder="github_pat_xxxxxxxxxxxx" autocomplete="off" spellcheck="false">
-      </div>
-      <div class="settings-row">
-        <label for="inputGistId">Gist ID</label>
-        <input type="text" id="inputGistId" placeholder="(opzionale — ne creeremo uno nuovo)" autocomplete="off" spellcheck="false">
-      </div>
-      <div class="settings-row">
-        <label for="inputPassphrase">Passphrase cifratura</label>
-        <input type="password" id="inputPassphrase" placeholder="(consigliata — almeno 8 caratteri)" autocomplete="new-password">
-      </div>
-      <div class="settings-actions">
-        <button class="btn btn-primary" data-action="configureSync">Configura</button>
-      </div>
-    </div>
-    <div id="syncStatusPanel" hidden>
-      <div class="settings-status">
-        <span id="syncStatusText"></span>
-        <span id="syncGistLink"></span>
-        <span id="syncLastTime" class="sync-last-time"></span>
-      </div>
-      <div class="settings-status">
-        <span id="syncEncState"></span>
-      </div>
-      <div id="encSetRow" class="settings-row">
-        <label for="inputNewPassphrase">Passphrase cifratura</label>
-        <input type="password" id="inputNewPassphrase" placeholder="almeno 8 caratteri" autocomplete="new-password">
-        <button class="btn btn-primary" data-action="setPassphrase">&#128274; Cifra / sblocca</button>
-      </div>
-      <div class="settings-actions">
-        <button class="btn btn-secondary" data-action="doSync">&#128260; Sync ora</button>
-        <button class="btn btn-secondary" data-action="confirmPull">&#128229; Pull da Gist</button>
-        <button class="btn btn-secondary" data-action="pushToGist">&#128228; Push su Gist</button>
-        <button class="btn btn-secondary" id="encRemoveBtn" data-action="removePassphrase" hidden>&#128275; Disattiva cifratura</button>
-        <button class="btn btn-danger" data-action="disconnectSync">&#128268; Disconnetti</button>
-      </div>
-    </div>
+  <section class="wrap" aria-label="Riepilogo">
+    <div id="summary"></div>
+    <div id="scale" class="scale" role="group" aria-label="Prodotti attivi sulla scala del costo al giorno" hidden></div>
+  </section>
+  <div class="wave" id="wave" aria-hidden="true">
+    <svg viewBox="0 0 1200 60" preserveAspectRatio="none"><path d="M0 26C75 6 225 6 300 26S525 46 600 26S825 6 900 26S1125 46 1200 26V60H0Z"/></svg>
+    <svg viewBox="0 0 1200 60" preserveAspectRatio="none"><path d="M0 26C75 6 225 6 300 26S525 46 600 26S825 6 900 26S1125 46 1200 26V60H0Z"/></svg>
   </div>
-
-  <!-- KPI -->
-  <div class="kpi-grid" id="kpiGrid"></div>
-
-  <!-- Charts -->
-  <div class="charts-grid" id="chartsGrid"></div>
-
-  <!-- IO bar -->
-  <div class="io-bar">
-    <button class="btn btn-secondary" data-action="exportJSON">&#128228; Esporta JSON</button>
-    <button class="btn btn-secondary" data-action="importJSON">&#128229; Importa JSON</button>
-    <button class="btn btn-secondary" data-action="exportCSV">&#128202; Esporta CSV</button>
-    <button class="btn btn-secondary" id="backupBtn" data-action="exportBackup" hidden>&#128190; Scarica ultimo backup</button>
-    <input type="file" id="fileInput" accept=".json" hidden>
-  </div>
-
-  <!-- Filters -->
-  <div class="filters-bar" id="filtersBar"></div>
-
-  <!-- Table -->
-  <div class="table-wrap" id="tableWrap"></div>
-
-  <!-- Retired section -->
-  <div id="retiredSection" class="retired-section" hidden></div>
 </div>
 
-<!-- Modal -->
-<div class="modal-overlay" id="modalOverlay">
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-    <h2 id="modalTitle">Aggiungi prodotto</h2>
+<main class="wrap">
+  <div class="toolbar" id="toolbar">
+    <div class="segmented" id="viewTabs" role="group" aria-label="Prodotti da mostrare"></div>
+    <label class="search" id="searchBox"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="searchInput" placeholder="Cerca" aria-label="Cerca un prodotto" autocomplete="off"></label>
+    <label class="sort"><span>Ordina per</span>
+      <select id="sortSelect" data-change="sortBy">
+        <option value="cpd_asc">Meno costosi al giorno</option>
+        <option value="cpd_desc">Più costosi al giorno</option>
+        <option value="price_desc">Prezzo più alto</option>
+        <option value="days_desc">Usati da più tempo</option>
+        <option value="progress_desc">Più vicini al traguardo</option>
+      </select>
+    </label>
+  </div>
+  <div class="columns">
+    <aside id="categories" class="categories" aria-label="Spesa per categoria"></aside>
+    <div class="list-col">
+      <div id="retiredSummary" class="retired-summary" hidden></div>
+      <div id="productList" class="product-list"></div>
+    </div>
+  </div>
+</main>
+
+<!-- Settings -->
+<div class="overlay overlay-side" id="settingsOverlay">
+  <div id="settingsPanel" class="sheet" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="sheet-head">
+      <h2 id="settingsTitle">Impostazioni</h2>
+      <button type="button" class="btn-icon" data-action="closeSettings" title="Chiudi" aria-label="Chiudi"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <section>
+      <h3>Tema</h3>
+      <div class="segmented" id="themeToggle" role="group" aria-label="Tema">
+        <button type="button" data-action="setTheme" data-arg="light"><svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg> Chiaro</button>
+        <button type="button" data-action="setTheme" data-arg="auto"><svg class="icon" aria-hidden="true"><use href="#i-auto"/></svg> Auto</button>
+        <button type="button" data-action="setTheme" data-arg="dark"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg> Scuro</button>
+      </div>
+    </section>
+    <section>
+      <h3>I tuoi dati</h3>
+      <div class="button-stack">
+        <button type="button" class="btn btn-secondary" data-action="exportJSON"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> Esporta JSON</button>
+        <button type="button" class="btn btn-secondary" data-action="importJSON"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg> Importa JSON</button>
+        <button type="button" class="btn btn-secondary" data-action="exportCSV"><svg class="icon" aria-hidden="true"><use href="#i-table"/></svg> Esporta CSV</button>
+        <button type="button" class="btn btn-secondary" id="backupBtn" data-action="exportBackup" hidden><svg class="icon" aria-hidden="true"><use href="#i-archive"/></svg> Scarica ultimo backup</button>
+      </div>
+      <input type="file" id="fileInput" accept=".json" hidden>
+    </section>
+    <section>
+      <h3>Sincronizzazione</h3>
+      <div id="syncConfigForm">
+        <p class="hint">Ritrova gli stessi prodotti su tutti i tuoi dispositivi, tramite un <strong>Gist segreto</strong> del tuo account GitHub.</p>
+        <div class="form-group">
+          <label for="inputToken">Token GitHub</label>
+          <input type="password" id="inputToken" placeholder="github_pat_…" autocomplete="off" spellcheck="false">
+          <p class="hint">Fine-grained, con il solo permesso <em>Gists: Read and write</em> e una scadenza. Resta in questo browser: revocalo da GitHub se non lo usi più.</p>
+        </div>
+        <div class="form-group">
+          <label for="inputPassphrase">Passphrase (consigliata)</label>
+          <input type="password" id="inputPassphrase" placeholder="Almeno 8 caratteri" autocomplete="new-password">
+          <p class="hint">Senza, <strong>chiunque abbia il link del Gist può leggerlo</strong>. Con la passphrase i dati vengono cifrati prima di lasciare il browser. Usa la stessa su ogni dispositivo e conservala: se la perdi, i dati del Gist non si recuperano.</p>
+        </div>
+        <div class="form-group">
+          <label for="inputGistId">Gist ID (facoltativo)</label>
+          <input type="text" id="inputGistId" autocomplete="off" spellcheck="false">
+          <p class="hint">Solo se hai già sincronizzato un altro dispositivo. Vuoto: ne creiamo uno nuovo.</p>
+        </div>
+        <button type="button" class="btn btn-primary" data-action="configureSync">Attiva la sincronizzazione</button>
+      </div>
+      <div id="syncStatusPanel" hidden>
+        <div class="sync-status">
+          <strong id="syncStatusText"></strong>
+          <span id="syncLastTime"></span>
+          <span>Gist <span id="syncGistLink"></span></span>
+          <span id="syncEncState"></span>
+        </div>
+        <div id="encSetRow" class="form-group">
+          <label for="inputNewPassphrase">Passphrase di cifratura</label>
+          <input type="password" id="inputNewPassphrase" placeholder="Almeno 8 caratteri" autocomplete="new-password">
+          <button type="button" class="btn btn-secondary" data-action="setPassphrase"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg> Cifra o sblocca</button>
+        </div>
+        <div class="button-stack">
+          <button type="button" class="btn btn-primary" data-action="doSync"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg> Sincronizza ora</button>
+          <button type="button" class="btn btn-secondary" data-action="confirmPull"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> Scarica dal Gist</button>
+          <button type="button" class="btn btn-secondary" data-action="pushToGist"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg> Carica sul Gist</button>
+          <button type="button" class="btn btn-secondary" id="encRemoveBtn" data-action="removePassphrase" hidden><svg class="icon" aria-hidden="true"><use href="#i-unlock"/></svg> Disattiva la cifratura</button>
+          <button type="button" class="btn btn-danger" data-action="disconnectSync"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg> Disconnetti</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- Add / edit product -->
+<div class="overlay" id="modalOverlay">
+  <form class="sheet" id="productForm" role="dialog" aria-modal="true" aria-labelledby="modalTitle" novalidate>
+    <div class="sheet-head">
+      <h2 id="modalTitle">Nuovo prodotto</h2>
+      <button type="button" class="btn-icon" data-action="closeModal" title="Chiudi" aria-label="Chiudi"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="form-group">
+      <label for="fProduct">Che cosa hai comprato?</label>
+      <input type="text" id="fProduct" autocomplete="off" aria-describedby="fProductErr">
+      <p class="field-error" id="fProductErr" role="alert"></p>
+    </div>
     <div class="form-row">
       <div class="form-group">
-        <label for="fProduct">Prodotto *</label>
-        <input type="text" id="fProduct" required>
+        <label for="fPrice">Prezzo in euro</label>
+        <input type="text" inputmode="decimal" id="fPrice" placeholder="0,00" autocomplete="off" aria-describedby="fPriceErr">
+        <p class="field-error" id="fPriceErr" role="alert"></p>
       </div>
       <div class="form-group">
-        <label for="fCategory">Categoria *</label>
-        <select id="fCategory">
-          <option value="Audio">Audio</option>
-          <option value="Laptop">Laptop</option>
-          <option value="Wearable">Wearable</option>
-          <option value="Tablet">Tablet</option>
-          <option value="Desktop">Desktop</option>
-          <option value="Smartphone">Smartphone</option>
-          <option value="Drone">Drone</option>
-          <option value="Fotografia">Fotografia</option>
-          <option value="Gaming">Gaming</option>
-          <option value="Altro">Altro</option>
+        <label for="fDate">Data di acquisto</label>
+        <input type="date" id="fDate" aria-describedby="fDateErr">
+        <p class="field-error" id="fDateErr" role="alert"></p>
+      </div>
+    </div>
+    <fieldset class="form-group">
+      <legend>Categoria</legend>
+      <div class="cat-picker">
+        <label><input type="radio" name="fCategory" value="Audio"><span><svg class="icon" aria-hidden="true"><use href="#i-Audio"/></svg>Audio</span></label>
+        <label><input type="radio" name="fCategory" value="Laptop"><span><svg class="icon" aria-hidden="true"><use href="#i-Laptop"/></svg>Laptop</span></label>
+        <label><input type="radio" name="fCategory" value="Wearable"><span><svg class="icon" aria-hidden="true"><use href="#i-Wearable"/></svg>Wearable</span></label>
+        <label><input type="radio" name="fCategory" value="Tablet"><span><svg class="icon" aria-hidden="true"><use href="#i-Tablet"/></svg>Tablet</span></label>
+        <label><input type="radio" name="fCategory" value="Desktop"><span><svg class="icon" aria-hidden="true"><use href="#i-Desktop"/></svg>Desktop</span></label>
+        <label><input type="radio" name="fCategory" value="Smartphone"><span><svg class="icon" aria-hidden="true"><use href="#i-Smartphone"/></svg>Smartphone</span></label>
+        <label><input type="radio" name="fCategory" value="Drone"><span><svg class="icon" aria-hidden="true"><use href="#i-Drone"/></svg>Drone</span></label>
+        <label><input type="radio" name="fCategory" value="Fotografia"><span><svg class="icon" aria-hidden="true"><use href="#i-Fotografia"/></svg>Fotografia</span></label>
+        <label><input type="radio" name="fCategory" value="Gaming"><span><svg class="icon" aria-hidden="true"><use href="#i-Gaming"/></svg>Gaming</span></label>
+        <label><input type="radio" name="fCategory" value="Altro"><span><svg class="icon" aria-hidden="true"><use href="#i-Altro"/></svg>Altro</span></label>
+      </div>
+    </fieldset>
+    <div id="editFields" class="form-row" hidden>
+      <div class="form-group">
+        <label for="fStatus">Stato</label>
+        <select id="fStatus" data-change="status">
+          <option value="active">In uso</option>
+          <option value="retired">Ritirato</option>
         </select>
       </div>
-    </div>
-    <div class="form-row">
-      <div class="form-group">
-        <label for="fDate">Data acquisto *</label>
-        <input type="date" id="fDate">
-      </div>
-      <div class="form-group">
-        <label for="fPrice">Prezzo (€) *</label>
-        <input type="number" id="fPrice" step="0.01" min="0">
-      </div>
-    </div>
-    <div id="editFields" hidden>
-      <div class="form-row">
-        <div class="form-group">
-          <label for="fStatus">Stato</label>
-          <select id="fStatus">
-            <option value="active">Attivo</option>
-            <option value="retired">Ritirato</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label for="fRetiredDate">Data ritiro</label>
-          <input type="date" id="fRetiredDate">
-        </div>
+      <div class="form-group" id="retiredDateGroup">
+        <label for="fRetiredDate">Data di ritiro</label>
+        <input type="date" id="fRetiredDate" aria-describedby="fRetiredDateErr">
+        <p class="field-error" id="fRetiredDateErr" role="alert"></p>
       </div>
     </div>
     <div class="form-group">
-      <label for="fNotes">Note</label>
+      <label for="fNotes">Note (facoltative)</label>
       <textarea id="fNotes" rows="2"></textarea>
     </div>
-    <div class="modal-actions">
-      <button class="btn btn-secondary" data-action="closeModal">Annulla</button>
-      <button class="btn btn-primary" id="modalSaveBtn" data-action="saveProduct">Salva</button>
+    <div class="sheet-foot">
+      <div id="preview" class="preview" aria-live="polite"></div>
+      <button type="button" class="btn btn-secondary" data-action="closeModal">Annulla</button>
+      <button type="submit" class="btn btn-primary" id="modalSaveBtn">Salva</button>
     </div>
-  </div>
+  </form>
 </div>
 
 <!-- Confirm dialog -->
-<div class="confirm-overlay" id="confirmOverlay">
-  <div class="confirm-box" role="alertdialog" aria-modal="true" aria-describedby="confirmMsg">
+<div class="overlay overlay-center" id="confirmOverlay">
+  <div class="sheet confirm-box" role="alertdialog" aria-modal="true" aria-label="Conferma" aria-describedby="confirmMsg">
     <p id="confirmMsg"></p>
     <div class="confirm-actions">
-      <button class="btn btn-secondary" data-action="closeConfirm" data-arg="false">Annulla</button>
-      <button class="btn btn-danger" id="confirmBtn" data-action="closeConfirm" data-arg="true">Conferma</button>
+      <button type="button" class="btn btn-secondary" id="confirmCancel" data-action="closeConfirm" data-arg="false">Annulla</button>
+      <button type="button" class="btn btn-primary" id="confirmBtn" data-action="closeConfirm" data-arg="true">Conferma</button>
     </div>
   </div>
 </div>
