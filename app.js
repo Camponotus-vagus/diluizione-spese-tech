@@ -1226,38 +1226,165 @@ function renderCategories() {
 }
 
 // Cost per day over the life of a product: price / days, on a logarithmic height.
-// x(days) and y(cost) are fractions of the chart, 0 to 1
+// x(days) and y(cost) are fractions of the chart, 0 to 1. The chart ends just past
+// the last goal, and at least a year (or a quarter of its life) after today
 function curveScale(item) {
-  const days = getDays(item), goalDays = item.price / GOAL;
-  const span = Math.max(days, goalDays) * 1.06;
+  const days = getDays(item);
+  const span = Math.max(item.price / GOAL * 1.06, item.retired ? days * 1.06 : days + Math.max(365, days * 0.25));
   if (!isFinite(span) || span < 4) return null;
-  const start = Math.max(1, span / 150);
+  const start = Math.max(1, span / 150); // before this the line would be a vertical spike
   const hi = Math.max(item.price / start, 1.2), lo = Math.min(item.price / span, GOAL) * 0.8;
-  return { start, span, now: Math.max(start, days),
-    x: d => (d - start) / (span - start), y: v => 0.05 + 0.9 * Math.log(hi / v) / Math.log(hi / lo) };
+  return { start, span, days, now: Math.max(start, days),
+    max: item.retired ? days : Math.floor(span), // how far the point can be dragged
+    x: d => (Math.max(start, d) - start) / (span - start),
+    y: d => 0.05 + 0.9 * Math.log(hi / (item.price / Math.max(start, d))) / Math.log(hi / lo) };
 }
 function curveSvg(item) {
   const c = curveScale(item);
   if (!c) return '';
-  const W = 600, H = 150, days = getDays(item), { start, span, now: nowD } = c;
-  const x = d => c.x(d) * W, y = v => c.y(v) * H;
-  const path = (from, to) => {
-    const pts = [];
-    for (let k = 0; k <= 48; k++) { const d = from + (to - from) * Math.pow(k / 48, 2); pts.push(x(d).toFixed(1) + ' ' + y(item.price / d).toFixed(1)); }
-    return 'M' + pts.join('L');
-  };
-  const line = path(start, nowD), px = x(nowD), py = y(item.price / nowD), gy = y(GOAL);
+  const W = 600, H = 150, end = item.retired ? c.now : c.span;
+  const pts = [];
+  for (let k = 0; k <= 60; k++) { const d = c.start + (end - c.start) * Math.pow(k / 60, 2); pts.push((c.x(d) * W).toFixed(1) + ' ' + (c.y(d) * H).toFixed(1)); }
+  const line = 'M' + pts.join('L'), gy = c.y(item.price / GOAL) * 100, x = c.x(c.now) * 100, y = c.y(c.now) * 100;
+  const cost = fmtEur(getCPD(item));
   return `<div class="curve" data-level="${getLevel(getCPD(item))}">
-    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Il costo al giorno scende col tempo: ora ${fmtEur(getCPD(item))}">
-      <path class="curve-goal" d="M0 ${gy.toFixed(1)}H${W}"/>
-      <path class="curve-area" d="${line}L${px.toFixed(1)} ${H}L0 ${H}Z"/>
-      ${item.retired || days >= span / 1.01 ? '' : `<path class="curve-next" d="${path(nowD, span)}"/>`}
-      <path class="curve-line" pathLength="1" d="${line}"/>
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+      <path class="curve-goal" d="M0 ${(gy / 100 * H).toFixed(1)}H${W}"/>
+      <path class="curve-next" d="${line}"/>
     </svg>
-    <i class="curve-dot" data-css="left:${px / W * 100}%;top:${py / H * 100}%"></i>
-    <span class="curve-label" data-css="top:${gy / H * 100}%">${fmt(GOAL)}\u00A0€</span>
+    <svg class="curve-used" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true" data-css="clip-path:inset(-10px ${100 - x}% -10px -10px)">
+      <path class="curve-area" d="${line}V${H}H0Z"/>
+      <path class="curve-line" d="${line}"/>
+    </svg>
+    <span class="curve-label" data-css="top:${gy}%">${fmt(GOAL)}\u00A0€</span>
+    <span class="curve-hint">Trascina il puntino per viaggiare nel tempo</span>
+    <i class="today-dot" data-css="left:${x}%;top:${y}%"></i>
     <div class="marker" aria-hidden="true"><i class="marker-line"></i><div class="marker-y"><i class="marker-dot"></i></div><span class="marker-label num"></span></div>
+    <div class="scrub" data-css="transform:translateX(${x}%)"><i class="scrub-line"></i><div class="scrub-y" data-css="transform:translateY(${y}%)">
+      <div class="scrub-dot" role="slider" tabindex="0" aria-label="Giorno da simulare" aria-valuemin="1" aria-valuemax="${c.max}" aria-valuenow="${c.days}" aria-valuetext="${cost} al giorno, ${item.retired ? 'al ritiro' : 'oggi'}"></div></div></div>
+    <div class="scrub-tip num" aria-hidden="true"><b></b><span></span></div>
   </div>`;
+}
+
+// ---- TIME TRAVEL: dragging today's point along the curve ----
+// The point chases the target day, so jumps, snaps and key presses all glide
+let scrub = null; // { curve, item, c, day, target, frame, drag }
+function openScrub(curve) {
+  if (scrub && scrub.curve === curve) return scrub;
+  const item = items.find(i => i.id === curve.closest('.product').dataset.id), c = item && curveScale(item);
+  if (!c) return null;
+  if (scrub) cancelAnimationFrame(scrub.frame);
+  return scrub = { curve, item, c, day: c.days, target: c.days, frame: 0, drag: null };
+}
+function scrubTexts({ item, c }, d) {
+  const diff = d - c.days;
+  let when;
+  if (!diff) when = item.retired ? 'al ritiro' : 'oggi';
+  else if (d <= 1) when = fmtDay(item.date) + ', giorno dell\'acquisto';
+  else {
+    const t = Date.parse(item.date) + d * 86400000;
+    const date = Math.abs(t) < 8.64e15 ? fmtDay(new Date(t).toISOString().slice(0, 10)) + ', ' : '';
+    when = date + (diff > 0 ? 'tra ' + fmtDuration(diff) : fmtDuration(-diff) + (item.retired ? ' prima del ritiro' : ' fa'));
+  }
+  return [fmtEur(item.price / d) + ' al giorno', when];
+}
+function drawScrub(s) {
+  const { curve, item, c } = s, d = Math.max(1, Math.round(s.day)), cost = item.price / d;
+  const tip = curve.querySelector('.scrub-tip');
+  const [price, when] = scrubTexts(s, d);
+  tip.firstChild.textContent = price;
+  tip.lastChild.textContent = when;
+  const W = curve.clientWidth, half = tip.offsetWidth / 2, x = c.x(s.day);
+  // Layers as large as the chart: a percentage is a position on it
+  curve.querySelector('.scrub').style.transform = `translateX(${x * 100}%)`;
+  curve.querySelector('.scrub-y').style.transform = `translateY(${c.y(s.day) * 100}%)`;
+  curve.querySelector('.curve-used').style.clipPath = `inset(-10px ${100 - x * 100}% -10px -10px)`;
+  tip.style.transform = `translateX(${Math.max(0, Math.min(W - 2 * half, x * W - half))}px)`;
+  curve.dataset.level = getLevel(cost);
+  const away = d !== c.days || !!s.drag;
+  curve.classList.toggle('away', away);
+  const card = curve.closest('.product');
+  card.classList.toggle('scrubbing', away);
+  // Goals light up as the point passes them
+  card.querySelectorAll('.step').forEach(b => b.classList.toggle('on', cost <= Number(b.dataset.goal)));
+}
+function moveScrub(s, target) {
+  s.target = Math.max(1, Math.min(s.c.max, Math.round(target)));
+  const dot = s.curve.querySelector('.scrub-dot');
+  dot.setAttribute('aria-valuenow', s.target);
+  dot.setAttribute('aria-valuetext', scrubTexts(s, s.target).join(', '));
+  cancelAnimationFrame(s.frame);
+  let last = performance.now();
+  const step = now => {
+    if (!s.curve.isConnected) return;
+    const k = reducedMotion.matches ? 1 : 1 - Math.exp(-Math.max(0, now - last) / 55);
+    last = now;
+    s.day += (s.target - s.day) * k;
+    const settled = Math.abs(s.target - s.day) < Math.max(0.5, s.c.span / 3000);
+    if (settled) s.day = s.target;
+    drawScrub(s);
+    if (!settled) s.frame = requestAnimationFrame(step);
+  };
+  s.frame = requestAnimationFrame(step);
+}
+// Pointer position -> day, with a light pull towards today, the goals and the purchase
+function dayAt(s, clientX) {
+  const box = s.curve.getBoundingClientRect(), { c, item } = s;
+  const px = clientX - box.left - (s.drag ? s.drag.grab : 0);
+  if (px <= 2) return 1;
+  const near = [[c.days, 7], ...THRESHOLDS.map(t => [Math.ceil(item.price / t), 5])].find(([d, r]) => Math.abs(c.x(d) * box.width - px) <= r);
+  return near ? near[0] : c.start + px / box.width * (c.span - c.start);
+}
+function initScrub() {
+  const list = field('productList');
+  list.addEventListener('pointerdown', e => {
+    const curve = e.target.closest('.curve');
+    if (!curve || e.button || (scrub && scrub.drag)) return;
+    const s = openScrub(curve);
+    if (!s) return;
+    hideGoal();
+    const dot = curve.querySelector('.scrub-dot'), onDot = e.target === dot;
+    const r = dot.getBoundingClientRect();
+    // A finger landing on the chart may be starting to scroll the page: wait and see
+    s.drag = { id: e.pointerId, x: e.clientX, grab: onDot ? e.clientX - (r.left + r.width / 2) : 0, waiting: !onDot && e.pointerType !== 'mouse' };
+    curve.setPointerCapture(e.pointerId);
+    dot.focus({ preventScroll: true, focusVisible: false });
+    if (s.drag.waiting) return;
+    curve.classList.add('dragging');
+    if (onDot) drawScrub(s); else moveScrub(s, dayAt(s, e.clientX));
+  });
+  list.addEventListener('pointermove', e => {
+    const s = scrub;
+    if (!s || !s.drag || s.drag.id !== e.pointerId) return;
+    if (s.drag.waiting) {
+      if (Math.abs(e.clientX - s.drag.x) < 6) return;
+      s.drag.waiting = false;
+      s.curve.classList.add('dragging');
+    }
+    moveScrub(s, dayAt(s, e.clientX));
+  });
+  const end = e => {
+    const s = scrub;
+    if (!s || !s.drag || s.drag.id !== e.pointerId) return;
+    const tapped = s.drag.waiting && e.type === 'pointerup';
+    const target = tapped ? dayAt(s, e.clientX) : s.target;
+    s.drag = null;
+    s.curve.classList.remove('dragging');
+    moveScrub(s, target);
+  };
+  list.addEventListener('pointerup', end);
+  list.addEventListener('pointercancel', end);
+  list.addEventListener('keydown', e => {
+    if (!e.target.matches('.scrub-dot')) return;
+    const s = openScrub(e.target.closest('.curve'));
+    if (!s) return;
+    const to = { ArrowRight: s.target + 30, ArrowUp: s.target + 30, ArrowLeft: s.target - 30, ArrowDown: s.target - 30,
+      PageUp: s.target + 365, PageDown: s.target - 365, Home: 1, End: s.c.max, Escape: s.c.days }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    hideGoal();
+    moveScrub(s, to);
+  });
 }
 
 // Pointing at a goal sends a marker from today's point along the curve to the day
@@ -1270,7 +1397,7 @@ function moveMarker(marker, item, to) {
     state.day = d;
     // Both layers are as large as the chart, so a percentage is a position on it
     marker.style.transform = `translateX(${c.x(d) * 100}%)`;
-    marker.querySelector('.marker-y').style.transform = `translateY(${c.y(item.price / d) * 100}%)`;
+    marker.querySelector('.marker-y').style.transform = `translateY(${c.y(d) * 100}%)`;
   };
   cancelAnimationFrame(state.frame);
   const step = now => {
@@ -1339,7 +1466,7 @@ function detailHtml(item) {
   return `<div class="product-inner">
     ${curveSvg(item)}
     <ul class="steps num" aria-label="Traguardi di costo al giorno">${steps}</ul>
-    <p class="p-facts">Comprato ${fmtDay(item.date, 'il ')}${item.retired ? ', ritirato ' + fmtDay(item.retiredDate, 'il ') : ''}: ${plural(days, 'giorno', 'giorni')} di utilizzo.</p>
+    <p class="p-facts"><button type="button" class="back-today" data-action="backToday">${icon('restore')} ${item.retired ? 'Torna al ritiro' : 'Torna a oggi'}</button>Comprato ${fmtDay(item.date, 'il ')}${item.retired ? ', ritirato ' + fmtDay(item.retiredDate, 'il ') : ''}: ${plural(days, 'giorno', 'giorni')} di utilizzo.</p>
     ${item.notes ? `<p class="p-notes">${escapeHtml(item.notes)}</p>` : ''}
     <div class="p-actions">
       <button type="button" class="btn btn-secondary" data-action="edit" data-id="${id}">${icon('edit')} Modifica</button>
@@ -1525,6 +1652,7 @@ const CLICK_ACTIONS = {
   clearFilters: () => { resetFilters(); render(); },
   toggleProduct: el => toggleProduct(el.dataset.id),
   tapGoal: el => tapGoal(el),
+  backToday: () => { if (scrub) { scrub.curve.querySelector('.scrub-dot').focus({ preventScroll: true }); moveScrub(scrub, scrub.c.days); } },
   showProduct: el => showProduct(el.dataset.id),
   edit: el => openModal(el.dataset.id),
   retire: el => retireProduct(el.dataset.id),
@@ -1581,6 +1709,7 @@ async function init() {
   field('productForm').addEventListener('input', updateForm);
   field('searchInput').addEventListener('input', e => { searchText = e.target.value; renderSearch(); });
   initGoalMarker();
+  initScrub();
   field('scale').addEventListener('pointerover', handleScaleHover);
   field('scale').addEventListener('pointerleave', handleScaleHover);
   document.getElementById('fileInput').addEventListener('change', handleImport);

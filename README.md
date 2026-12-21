@@ -9,7 +9,7 @@ Tracker per l'ammortamento degli acquisti tecnologici. Calcola il costo giornali
 - **Scala di diluizione**: ogni prodotto è una bolla che col tempo si sposta verso la soglia; un tocco apre la sua scheda
 - **Icone per prodotto**: scelte dal nome (tabella `PRODUCT_ICONS` in `app.js`, disegni in `index.html`); se il nome non è riconosciuto si usa l'icona della categoria
 - **Riepilogo**: costo medio al giorno, spesa in uso, prodotti ammortizzati, prossimo traguardo
-- **Scheda prodotto**: curva del costo al giorno, date dei traguardi (passandoci sopra o toccandole si vedono sulla curva), note
+- **Scheda prodotto**: curva del costo al giorno, date dei traguardi (passandoci sopra o toccandole si vedono sulla curva), note; trascinando il puntino si vede il costo in un altro giorno, dall'acquisto a poco oltre l'ultimo traguardo
 - **Gestione prodotti**: aggiungi (con anteprima del costo al giorno), modifica, ritira, elimina; ritiro ed eliminazione si annullano dalla notifica
 - **Categorie, ricerca e ordinamento**: la spesa per categoria fa anche da filtro
 - **Ritirati**: vista separata con statistiche

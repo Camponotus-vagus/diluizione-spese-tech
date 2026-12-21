@@ -158,31 +158,56 @@ main{padding-top:16px;padding-bottom:64px}
 .product.open .product-body{grid-template-rows:1fr;visibility:visible;transition:grid-template-rows .32s var(--ease),visibility 0s}
 .product-body>div{overflow:hidden}
 .product-inner{padding:6px 16px 18px 76px}
-.curve{position:relative;height:130px;margin:4px 0 18px}
-.curve svg{width:100%;height:100%;display:block;overflow:visible}
-.curve path{fill:none;stroke:var(--c);stroke-width:3;vector-effect:non-scaling-stroke;stroke-linecap:round}
+.curve{position:relative;height:130px;margin:62px 0 18px;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:pointer}
+.curve svg{position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible;pointer-events:none}
+.curve path{fill:none;stroke:var(--c);stroke-width:3;vector-effect:non-scaling-stroke;stroke-linecap:round;transition:stroke .3s,fill .3s}
 .curve .curve-area{fill:var(--c);stroke:none;opacity:.13}
 .curve .curve-next{stroke-width:2;stroke-dasharray:1 7;opacity:.75}
 .curve .curve-goal{stroke:var(--l0);stroke-width:1.5}
-.curve-dot{position:absolute;width:14px;height:14px;margin:-7px;border-radius:50%;background:var(--c);box-shadow:0 0 0 4px var(--raised)}
+/* Time travel: the point, its line and its readout. The empty strip above the chart is for the readout */
+.scrub,.scrub-y{position:absolute;inset:0;pointer-events:none}
+.scrub-dot{position:absolute;width:44px;height:44px;margin:-22px;border-radius:50%;pointer-events:auto;touch-action:none;cursor:grab}
+.scrub-dot::before,.scrub-dot::after{content:'';position:absolute;inset:14px;border-radius:50%;background:var(--c);transition:background-color .3s,transform .25s var(--spring)}
+.scrub-dot::before{box-shadow:0 0 0 4px var(--raised)}
+.scrub-dot::after{opacity:.3;animation:beckon 1.6s .9s ease-out 2 backwards}
+.scrub-dot:focus-visible{outline-offset:-8px}
+.dragging,.dragging .scrub-dot{cursor:grabbing}
+.dragging .scrub-dot::before{transform:scale(1.3)}
+.dragging .scrub-dot::after{transform:scale(2.3)}
+@media(hover:hover){.scrub-dot:hover::after{transform:scale(2)}}
+@keyframes beckon{0%{transform:scale(1);opacity:.5}100%{transform:scale(3);opacity:0}}
+.scrub-line{position:absolute;top:-6px;bottom:0;left:-1px;width:2px;background:var(--c);opacity:0;transition:opacity .25s,background-color .3s}
+.scrub-tip{position:absolute;left:0;bottom:calc(100% + 6px);padding:5px 13px 6px;border-radius:12px;background:var(--c);color:var(--bg);line-height:1.25;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .2s,background-color .3s}
+.scrub-tip b{display:block;font-size:1.0625rem}
+.scrub-tip span{font-size:.8125rem;font-weight:500}
+.today-dot{position:absolute;width:12px;height:12px;margin:-6px;border-radius:50%;background:var(--raised);border:2px solid var(--text-dim)}
+.curve-hint{position:absolute;right:0;bottom:calc(100% + 14px);font-size:.8125rem;color:var(--text-dim);transition:opacity .2s;pointer-events:none}
+.away .scrub-line{opacity:.7}
+.away .scrub-tip{opacity:1}
+.away .curve-hint,.curve:has(.marker.show) .curve-hint,.curve:has(.marker.show) .scrub-tip{opacity:0}
+.scrubbing .step.done:not(.on){background:color-mix(in srgb,var(--text) 6%,transparent)}
+.scrubbing .step.done:not(.on) b{color:var(--text-dim)}
+.scrubbing .step.on{background:color-mix(in srgb,var(--l0) 22%,transparent)}
+.back-today{float:right;display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:-10px 0;padding:0 12px;border-radius:999px;font-weight:600;color:var(--accent);opacity:0;visibility:hidden;transition:opacity .2s,visibility 0s .2s}
+.scrubbing .back-today{opacity:1;visibility:visible;transition:opacity .2s}
 .curve-label{position:absolute;right:0;transform:translateY(-105%);font-size:.8125rem;font-weight:600;color:var(--l0)}
-.curve svg{animation:reveal .9s var(--ease)}
-.curve-dot{animation:pop .4s .6s var(--spring) backwards}
-@keyframes reveal{from{clip-path:inset(-10px 100% -10px -10px)}to{clip-path:inset(-10px -10px -10px -10px)}}
+.curve-used{animation:reveal .9s var(--ease)}
+.scrub-dot::before{animation:pop .4s .6s var(--spring) backwards}
+@keyframes reveal{from{clip-path:inset(-10px 100% -10px -10px)}}
 @keyframes pop{from{transform:scale(0)}}
 /* Goal marker: layers as large as the chart, moved by transform only (see moveMarker) */
 .marker,.marker-y{position:absolute;inset:0;pointer-events:none}
 .marker{opacity:0;transition:opacity .3s}
 .marker.show{opacity:1;transition-duration:.12s}
-.marker-line{position:absolute;top:0;bottom:0;left:-1px;width:2px;border-radius:1px;background:linear-gradient(var(--c),color-mix(in srgb,var(--c) 45%,transparent));transform:scaleY(0);transform-origin:bottom;transition:transform .4s var(--ease)}
+.marker-line{position:absolute;top:-22px;bottom:0;left:-1px;width:2px;border-radius:1px;background:linear-gradient(var(--c),color-mix(in srgb,var(--c) 45%,transparent));transform:scaleY(0);transform-origin:bottom;transition:transform .4s var(--ease)}
 .marker.show .marker-line{transform:none}
 .curve-label{transition:opacity .2s}
 .curve:has(.marker.show) .curve-label{opacity:0} /* the marker may land on it */
 .marker-dot{position:absolute;top:-8px;left:-8px;width:16px;height:16px;border-radius:50%;background:var(--raised);border:3.5px solid var(--c)}
-.marker-label{position:absolute;top:-6px;left:9px;padding:3px 10px;border-radius:999px;background:var(--c);color:var(--bg);font-size:.875rem;font-weight:650;white-space:nowrap;transition:transform .35s var(--ease)}
+.marker-label{position:absolute;top:-34px;left:9px;padding:3px 10px;border-radius:999px;background:var(--c);color:var(--bg);font-size:.875rem;font-weight:650;white-space:nowrap;transition:transform .35s var(--ease)}
 .marker.flip .marker-label{transform:translateX(calc(-100% - 18px))}
 .steps{list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
-.step{display:block;width:100%;height:100%;text-align:left;transition:box-shadow .2s,transform .2s var(--spring);padding:11px 13px;border-radius:12px;background:color-mix(in srgb,var(--text) 6%,transparent);font-size:.875rem;color:var(--text-dim)}
+.step{display:block;color:inherit;width:100%;height:100%;text-align:left;transition:box-shadow .2s,background-color .3s,transform .2s var(--spring);padding:11px 13px;border-radius:12px;background:color-mix(in srgb,var(--text) 6%,transparent);font-size:.875rem;color:var(--text-dim)}
 .step:active{transform:scale(.98)}
 .step[aria-pressed="true"]{box-shadow:inset 0 0 0 2px var(--l0)}
 .steps b{display:flex;align-items:center;gap:6px;font-size:1rem;color:var(--text)}
