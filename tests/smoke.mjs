@@ -70,7 +70,8 @@ try {
     check(`no horizontal scroll ${w}px ${colorScheme}`, sw <= iw, `${sw}>${iw}`);
     check(`rows and actions fit ${w}px ${colorScheme}`, await p.evaluate(() => {
       toggleProduct('s1');
-      return [...document.querySelectorAll('.product *')].every(el => { const r = el.getBoundingClientRect(); return !r.width || (r.left >= 0 && r.right <= innerWidth); });
+      // The moving layers of the chart are transparent and clipped: what they carry is checked
+      return document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.product *:not(.scrub, .scrub-y, .marker, .marker-y)')].every(el => { const r = el.getBoundingClientRect(); return !r.width || (r.left >= 0 && r.right <= innerWidth); });
     }));
     check(`no JS errors ${w}px ${colorScheme}`, !errs.length, errs.join(' | '));
     await ctx.close();
@@ -172,6 +173,26 @@ try {
   check('hovering a goal moves the marker to its date', seen.every(s => s.on && s.label) && seen[0].x < seen[1].x && seen[1].x < seen[2].x && Math.abs(seen[2].x - 1 / 1.06) < 0.02, JSON.stringify(seen));
   await p.hover('.product.open .p-facts');
   check('marker leaves with the pointer', !(await markerX()).on);
+  // Time travel: drag today's point (bought today: there is only a future)
+  const grab = async frac => {
+    const d = await p.locator('.product.open .scrub-dot').boundingBox(), c = await p.locator('.product.open .curve').boundingBox();
+    await p.mouse.move(d.x + d.width / 2, d.y + d.height / 2); await p.mouse.down();
+    await p.mouse.move(c.x + c.width * frac, c.y + 20, { steps: 8 }); await p.waitForTimeout(600);
+  };
+  const scrubState = () => p.evaluate(() => ({ day: scrub.day, days: scrub.c.days, max: scrub.c.max, price: scrub.item.price,
+    tip: document.querySelector('.product.open .scrub-tip').textContent, away: !!document.querySelector('.product.open .away') }));
+  await grab(0.5); await p.mouse.up();
+  let sc = await scrubState();
+  check('dragging the point previews a future cost', sc.away && Math.abs(sc.day / sc.max - 0.5) < 0.02 && sc.tip.includes('tra ') &&
+    sc.tip.includes((sc.price / sc.day).toFixed(2).replace('.', ',')), JSON.stringify(sc));
+  await grab(1.5); sc = await scrubState();
+  check('drag stops at the end of the chart', sc.day === sc.max);
+  await p.mouse.move(0, 300, { steps: 5 }); await p.waitForTimeout(700); sc = await scrubState(); await p.mouse.up();
+  check('drag stops at the purchase', sc.day === 1);
+  await p.keyboard.press('PageUp'); await p.waitForTimeout(700);
+  check('keyboard moves the point', (await scrubState()).day === 366 && (await p.getAttribute('.product.open .scrub-dot', 'aria-valuenow')) === '366');
+  await p.click('.product.open .back-today'); await p.waitForTimeout(800); sc = await scrubState();
+  check('back to today', sc.day === sc.days && !sc.away && await p.evaluate(() => items.find(i => i.product === 'Test CSP').price === 1042.5));
   await p.click('.product:has-text("Test CSP") [data-action="edit"]');
   check('edit opens modal with edit fields', await p.isVisible('#editFields'));
   await p.mouse.click(5, 5);
@@ -229,6 +250,9 @@ try {
     const on = () => q.evaluate(() => !!document.querySelector('.marker.show'));
     await q.tap('.step[data-goal="0.5"]'); const first = await on();
     await q.tap('.step[data-goal="0.5"]'); const second = await on();
+    const box = await q.locator('.curve').boundingBox();
+    await q.touchscreen.tap(box.x + box.width * 0.2, box.y + 60); await q.waitForTimeout(700);
+    check('tap on the chart moves the point there', await q.evaluate(() => scrub.day < scrub.c.days && Math.abs(scrub.c.x(scrub.day) - 0.2) < 0.03));
     check('tap shows and hides the goal marker', first && !second && !qerrs.length, qerrs.join(' | '));
     await c.close();
   }
